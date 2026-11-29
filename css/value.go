@@ -1576,11 +1576,10 @@ func (s *Style) Bold() bool { return s.FontWeight >= 600 }
 // request it, and a tag it turns on is added even if font-variant-numeric
 // never mentioned it (font-feature-settings:"onum" 1 works with no
 // font-variant-numeric declared at all). Returns nil, same as Shape treats
-// no extra features, when neither property set anything.
+// no extra features, when neither property set anything — with both empty,
+// the append below is a no-op and the loop runs zero times, so that case
+// needs no early return of its own.
 func (s *Style) ActiveFontFeatures() []string {
-	if len(s.FontVariantNumeric) == 0 && len(s.FontFeatureSettings) == 0 {
-		return nil
-	}
 	tags := append([]string(nil), s.FontVariantNumeric...)
 	for _, f := range s.FontFeatureSettings {
 		idx := -1

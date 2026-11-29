@@ -2236,11 +2236,10 @@ var fontVariantNumericTags = map[string]string{
 // keyword maps to one tag regardless of group, so this does not need to
 // track which group a keyword belongs to to produce the right tag list; an
 // author repeating a group (e.g. "lining-nums oldstyle-nums") is invalid CSS
-// this does not specially reject, same as the rest of this parser.
+// this does not specially reject, same as the rest of this parser. Neither
+// "normal" nor "" needs its own early return: fontVariantNumericTags has no
+// entry for either, so the loop below already yields nil for both.
 func parseFontVariantNumeric(lv string) []string {
-	if lv == "" || lv == "normal" {
-		return nil
-	}
 	var tags []string
 	for _, tok := range strings.Fields(lv) {
 		if tag, ok := fontVariantNumericTags[tok]; ok {
@@ -2256,16 +2255,16 @@ func parseFontVariantNumeric(lv string) []string {
 // case-sensitive four-character OpenType identifiers, unlike every other
 // property this file matches on the lowercased lv), trimmed but otherwise
 // unprocessed. "normal" (case-insensitively) and an empty value both mean no
-// features. A value is "on" (the default when omitted, and for "on" or any
+// features — neither needs its own early return: an empty value yields one
+// empty, unquoted part below, and "normal" (any case) is an unquoted part
+// too, so both already fall into the "not a quoted tag" skip and leave out
+// nil. A value is "on" (the default when omitted, and for "on" or any
 // non-zero integer) or "off" (0 or "off"); a malformed entry — a missing or
 // unterminated quote, a tag that isn't exactly 4 characters — is skipped, as
 // a real UA drops only the invalid entry rather than the whole list (CSS
 // Syntax 3's error-recovery principle), not failing the declaration outright.
 func parseFontFeatureSettings(v string) []FontFeature {
 	v = strings.TrimSpace(v)
-	if v == "" || strings.EqualFold(v, "normal") {
-		return nil
-	}
 	var out []FontFeature
 	for _, part := range splitTopLevelCommas(v) {
 		part = strings.TrimSpace(part)
