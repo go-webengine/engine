@@ -3,7 +3,10 @@
 
 package css
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestStripComments(t *testing.T) {
 	if got := stripComments("a/*x*/b/* y */c"); got != "abc" {
@@ -832,6 +835,108 @@ func TestApplyTabSize(t *testing.T) {
 	s2.apply(Declaration{Property: "tab-size", Value: "unset"}, 16, &parent)
 	if s2.TabSize != 2 {
 		t.Errorf("tab-size:unset = %d, want 2 (inherited from parent)", s2.TabSize)
+	}
+}
+
+// TestApplyFontVariantNumeric covers the CSS side of the real-world report
+// that started this: a page setting font-variant-numeric: lining-nums on an
+// EB Garamond heading had no effect at all, because this property was not
+// recognised by apply's switch — every declaration for it was silently
+// dropped, same as an unknown property. See css.Style.ActiveFontFeatures and
+// paint/fontfeature_test.go for the font-shaping side of the same fix.
+func TestApplyFontVariantNumeric(t *testing.T) {
+	if got := initialStyle().FontVariantNumeric; got != nil {
+		t.Errorf("initialStyle().FontVariantNumeric = %v, want nil (normal, the initial value)", got)
+	}
+
+	s := initialStyle()
+	apply := func(v string) { s.apply(Declaration{Property: "font-variant-numeric", Value: v}, 16, nil) }
+
+	apply("lining-nums")
+	if want := []string{"lnum"}; !slices.Equal(s.FontVariantNumeric, want) {
+		t.Errorf("font-variant-numeric:lining-nums = %v, want %v", s.FontVariantNumeric, want)
+	}
+	apply("tabular-nums slashed-zero")
+	if want := []string{"tnum", "zero"}; !slices.Equal(s.FontVariantNumeric, want) {
+		t.Errorf("font-variant-numeric:tabular-nums slashed-zero = %v, want %v", s.FontVariantNumeric, want)
+	}
+	apply("normal")
+	if s.FontVariantNumeric != nil {
+		t.Errorf("font-variant-numeric:normal = %v, want nil", s.FontVariantNumeric)
+	}
+	// Case-insensitive, like every other keyword property.
+	apply("Oldstyle-Nums")
+	if want := []string{"onum"}; !slices.Equal(s.FontVariantNumeric, want) {
+		t.Errorf("font-variant-numeric:Oldstyle-Nums = %v, want %v", s.FontVariantNumeric, want)
+	}
+
+	// unset on an inherited property re-inherits the parent's value.
+	parent := initialStyle()
+	parent.FontVariantNumeric = []string{"pnum"}
+	s2 := initialStyle()
+	s2.FontVariantNumeric = []string{"lnum"}
+	s2.apply(Declaration{Property: "font-variant-numeric", Value: "unset"}, 16, &parent)
+	if want := []string{"pnum"}; !slices.Equal(s2.FontVariantNumeric, want) {
+		t.Errorf("font-variant-numeric:unset = %v, want %v (inherited from parent)", s2.FontVariantNumeric, want)
+	}
+}
+
+// TestApplyFontFeatureSettings covers font-feature-settings' own raw
+// tag/on-off syntax (CSS Fonts 4 §6.12), case-sensitive unlike every other
+// property apply matches on, since OpenType feature tags are case-sensitive.
+func TestApplyFontFeatureSettings(t *testing.T) {
+	if got := initialStyle().FontFeatureSettings; got != nil {
+		t.Errorf("initialStyle().FontFeatureSettings = %v, want nil (normal, the initial value)", got)
+	}
+
+	s := initialStyle()
+	apply := func(v string) { s.apply(Declaration{Property: "font-feature-settings", Value: v}, 16, nil) }
+
+	apply(`"pnum"`)
+	if want := []FontFeature{{Tag: "pnum", On: true}}; !slices.Equal(s.FontFeatureSettings, want) {
+		t.Errorf(`font-feature-settings:"pnum" = %v, want %v`, s.FontFeatureSettings, want)
+	}
+	apply(`"onum" 1, "ss01" 0`)
+	if want := []FontFeature{{Tag: "onum", On: true}, {Tag: "ss01", On: false}}; !slices.Equal(s.FontFeatureSettings, want) {
+		t.Errorf(`font-feature-settings:"onum" 1, "ss01" 0 = %v, want %v`, s.FontFeatureSettings, want)
+	}
+	apply(`"PNUM"`) // tags are case-sensitive: PNUM is not pnum
+	if want := []FontFeature{{Tag: "PNUM", On: true}}; !slices.Equal(s.FontFeatureSettings, want) {
+		t.Errorf(`font-feature-settings:"PNUM" = %v, want %v (tag case preserved)`, s.FontFeatureSettings, want)
+	}
+	apply("normal")
+	if s.FontFeatureSettings != nil {
+		t.Errorf("font-feature-settings:normal = %v, want nil", s.FontFeatureSettings)
+	}
+
+	// unset on an inherited property re-inherits the parent's value.
+	parent := initialStyle()
+	parent.FontFeatureSettings = []FontFeature{{Tag: "onum", On: true}}
+	s2 := initialStyle()
+	s2.FontFeatureSettings = []FontFeature{{Tag: "pnum", On: true}}
+	s2.apply(Declaration{Property: "font-feature-settings", Value: "unset"}, 16, &parent)
+	if want := []FontFeature{{Tag: "onum", On: true}}; !slices.Equal(s2.FontFeatureSettings, want) {
+		t.Errorf("font-feature-settings:unset = %v, want %v (inherited from parent)", s2.FontFeatureSettings, want)
+	}
+}
+
+// TestActiveFontFeaturesFeatureSettingsWinsOnConflict is the ActiveFontFeatures
+// side of CSS Fonts 4 §7.2: font-feature-settings applies after
+// font-variant-numeric and wins on conflict.
+func TestActiveFontFeaturesFeatureSettingsWinsOnConflict(t *testing.T) {
+	s := initialStyle()
+	s.apply(Declaration{Property: "font-variant-numeric", Value: "proportional-nums"}, 16, nil)
+	s.apply(Declaration{Property: "font-feature-settings", Value: `"pnum" 0`}, 16, nil)
+	for _, tag := range s.ActiveFontFeatures() {
+		if tag == "pnum" {
+			t.Fatalf(`ActiveFontFeatures() = %v, still contains "pnum" which font-feature-settings turned off`, s.ActiveFontFeatures())
+		}
+	}
+
+	s2 := initialStyle()
+	s2.apply(Declaration{Property: "font-feature-settings", Value: `"onum" 1`}, 16, nil)
+	if want := []string{"onum"}; !slices.Equal(s2.ActiveFontFeatures(), want) {
+		t.Errorf(`ActiveFontFeatures() = %v, want %v (font-feature-settings alone, no font-variant-numeric needed)`, s2.ActiveFontFeatures(), want)
 	}
 }
 

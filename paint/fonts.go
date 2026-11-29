@@ -99,6 +99,11 @@ type measureKey struct {
 	sizePx float64
 	weight int
 	italic bool
+	// features is the caller's extra Shape features (see Measure), joined
+	// with a separator a tag cannot contain, so two different feature
+	// requests never collide into the same cache entry — a bare field of
+	// type []string cannot be a map key at all.
+	features string
 }
 
 // namedKey identifies one slot of one named family.
@@ -467,12 +472,23 @@ const requiredLigatureFeature = "rlig"
 // split the text by cmap coverage: a ligature never spans a fallback-font
 // boundary, matching how a real text shaper only ever merges glyphs within
 // one already-selected face.
-func (f *Fonts) Measure(text string, fam css.FontFamily, sizePx float64, weight int, italic bool) float64 {
-	key := measureKey{text, fam, sizePx, weight, italic}
+//
+// features are extra OpenType GSUB feature tags to shape with, on top of
+// requiredLigatureFeature — a style's font-variant-numeric/font-feature-
+// settings (see css.Style.ActiveFontFeatures), passed by a caller that has
+// the style at hand so layout measures the SAME glyphs paint later draws: a
+// feature whose glyph has a different advance than the plain digit (this
+// engine's own fontcheck found "pnum" do exactly that on a real font) would
+// otherwise measure one width and paint another, drifting out of the slot
+// layout reserved for it. A caller with no style in scope (or whose style
+// requests no extra feature) passes none, exactly reproducing the pre-
+// existing behaviour.
+func (f *Fonts) Measure(text string, fam css.FontFamily, sizePx float64, weight int, italic bool, features ...string) float64 {
+	key := measureKey{text, fam, sizePx, weight, italic, strings.Join(features, ",")}
 	if w, ok := f.measureCache[key]; ok {
 		return w
 	}
-	w := f.measure(text, fam, sizePx, weight, italic)
+	w := f.measure(text, fam, sizePx, weight, italic, features...)
 	if f.measureCache == nil {
 		f.measureCache = map[measureKey]float64{}
 	}
@@ -481,7 +497,8 @@ func (f *Fonts) Measure(text string, fam css.FontFamily, sizePx float64, weight 
 }
 
 // measure is Measure's uncached computation.
-func (f *Fonts) measure(text string, fam css.FontFamily, sizePx float64, weight int, italic bool) float64 {
+func (f *Fonts) measure(text string, fam css.FontFamily, sizePx float64, weight int, italic bool, features ...string) float64 {
+	shapeFeatures := append([]string{requiredLigatureFeature}, features...)
 	w := 0.0
 	for _, run := range f.Runs(text, fam, weight, italic) {
 		font := f.font(styleKey{fam, weight >= 600, italic})
@@ -491,7 +508,7 @@ func (f *Fonts) measure(text string, fam css.FontFamily, sizePx float64, weight 
 			face = f.fallbackFace(sizePx, weight >= 600, italic)
 		}
 		upem := float64(font.UnitsPerEm())
-		for _, gid := range face.Shape(run.Text, requiredLigatureFeature) {
+		for _, gid := range face.Shape(run.Text, shapeFeatures...) {
 			if gid == 0 {
 				// Shape maps a rune neither face's cmap covers to glyph 0
 				// (.notdef) rather than dropping it (its own doc comment:

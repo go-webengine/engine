@@ -1116,7 +1116,7 @@ func (l *layouter) appendElementInline(el *dom.Node, cs *css.Style, items *[]*In
 			dw, dh := resolvedReplacedSize(cs, w, h, cw)
 			sb := 0.0
 			if l.wsEmitted && l.wsPending {
-				sb = l.m.Measure(" ", cs.FontFamily, cs.FontSize, cs.FontWeight, cs.Italic)
+				sb = l.m.Measure(" ", cs.FontFamily, cs.FontSize, cs.FontWeight, cs.Italic, cs.ActiveFontFeatures()...)
 			}
 			sb += l.takeMargin() + cs.Margin.Left
 			*items = append(*items, &InlineItem{
@@ -1152,7 +1152,7 @@ func (l *layouter) appendElementInline(el *dom.Node, cs *css.Style, items *[]*In
 			box := l.layoutNestedInlineFlex(el, es)
 			sb := 0.0
 			if wasWsEmitted && wasWsPending {
-				sb = l.m.Measure(" ", cs.FontFamily, cs.FontSize, cs.FontWeight, cs.Italic)
+				sb = l.m.Measure(" ", cs.FontFamily, cs.FontSize, cs.FontWeight, cs.Italic, cs.ActiveFontFeatures()...)
 			}
 			sb += l.takeMargin() + es.Margin.Left
 			*items = append(*items, &InlineItem{
@@ -1176,7 +1176,7 @@ func (l *layouter) appendElementInline(el *dom.Node, cs *css.Style, items *[]*In
 			box := l.layoutNestedInlineBlock(el, es)
 			sb := 0.0
 			if wasWsEmitted && wasWsPending {
-				sb = l.m.Measure(" ", cs.FontFamily, cs.FontSize, cs.FontWeight, cs.Italic)
+				sb = l.m.Measure(" ", cs.FontFamily, cs.FontSize, cs.FontWeight, cs.Italic, cs.ActiveFontFeatures()...)
 			}
 			sb += l.takeMargin() + es.Margin.Left
 			*items = append(*items, &InlineItem{
@@ -1248,7 +1248,7 @@ func (l *layouter) appendElementInline(el *dom.Node, cs *css.Style, items *[]*In
 			w, h := l.formControlSize(el, cs, cw)
 			sb := 0.0
 			if l.wsEmitted && l.wsPending {
-				sb = l.m.Measure(" ", cs.FontFamily, cs.FontSize, cs.FontWeight, cs.Italic)
+				sb = l.m.Measure(" ", cs.FontFamily, cs.FontSize, cs.FontWeight, cs.Italic, cs.ActiveFontFeatures()...)
 			}
 			sb += l.takeMargin() + cs.Margin.Left
 			label := l.buttonLabel(el)
@@ -1341,7 +1341,7 @@ func (l *layouter) appendWords(text string, st *css.Style, items *[]*InlineItem,
 				Text:        seg,
 				Style:       st,
 				Node:        origin,
-				Width:       l.m.Measure(seg, st.FontFamily, st.FontSize, st.FontWeight, st.Italic) + letterSpacingWidth(seg, st),
+				Width:       l.m.Measure(seg, st.FontFamily, st.FontSize, st.FontWeight, st.Italic, st.ActiveFontFeatures()...) + letterSpacingWidth(seg, st),
 				SpaceBefore: l.takeMargin(),
 				Ascent:      asc,
 				LineHeight:  lh,
@@ -1366,7 +1366,7 @@ func (l *layouter) appendWords(text string, st *css.Style, items *[]*InlineItem,
 // of one run, which break-spaces also allows, is not modelled.)
 func (l *layouter) appendPreservedWrapping(text string, st *css.Style, items *[]*InlineItem, origin *dom.Node, asc, lh float64, breakSpaces bool) {
 	measure := func(s string) float64 {
-		return l.m.Measure(s, st.FontFamily, st.FontSize, st.FontWeight, st.Italic) + letterSpacingWidth(s, st)
+		return l.m.Measure(s, st.FontFamily, st.FontSize, st.FontWeight, st.Italic, st.ActiveFontFeatures()...) + letterSpacingWidth(s, st)
 	}
 	isBlank := func(c byte) bool { return c == ' ' || c == '\t' }
 	for li, seg := range strings.Split(text, "\n") {
@@ -1426,7 +1426,7 @@ func (l *layouter) appendPreservedWrapping(text string, st *css.Style, items *[]
 // and each line of pre-line): runs of white space become one space between
 // words, which is a soft wrap opportunity.
 func (l *layouter) appendCollapsed(text string, st *css.Style, items *[]*InlineItem, origin *dom.Node, asc, lh float64) {
-	space := l.m.Measure(" ", st.FontFamily, st.FontSize, st.FontWeight, st.Italic)
+	space := l.m.Measure(" ", st.FontFamily, st.FontSize, st.FontWeight, st.Italic, st.ActiveFontFeatures()...)
 	// Words split on collapsible whitespace ONLY (isSpace) — never on
 	// strings.Fields' unicode.IsSpace, which also splits on the no-break
 	// space U+00A0. A no-break space is part of its word: it is drawn at its
@@ -1461,7 +1461,7 @@ func (l *layouter) appendCollapsed(text string, st *css.Style, items *[]*InlineI
 			Text:        w,
 			Style:       st,
 			Node:        origin,
-			Width:       l.m.Measure(w, st.FontFamily, st.FontSize, st.FontWeight, st.Italic) + letterSpacingWidth(w, st),
+			Width:       l.m.Measure(w, st.FontFamily, st.FontSize, st.FontWeight, st.Italic, st.ActiveFontFeatures()...) + letterSpacingWidth(w, st),
 			SpaceBefore: sb,
 			Ascent:      asc,
 			LineHeight:  lh,
@@ -1667,7 +1667,7 @@ func (l *layouter) formControlDefaultSize(node *dom.Node, st *css.Style) (w, h f
 			// the same layout) on each side that has an icon, plus that
 			// icon's own width; height is the tallest of the text's own
 			// line height and either icon's height.
-			labelW := l.m.Measure(label, st.FontFamily, st.FontSize, st.FontWeight, st.Italic)
+			labelW := l.m.Measure(label, st.FontFamily, st.FontSize, st.FontWeight, st.Italic, st.ActiveFontFeatures()...)
 			w = labelW + 2*formControlPadX
 			lineH := st.FontSize
 			if leading != nil {
@@ -1706,7 +1706,7 @@ func (l *layouter) formControlDefaultSize(node *dom.Node, st *css.Style) (w, h f
 			break
 		}
 		for _, label := range labels {
-			if lw := l.m.Measure(label, st.FontFamily, st.FontSize, st.FontWeight, st.Italic) + 2*formControlPadX; lw > w {
+			if lw := l.m.Measure(label, st.FontFamily, st.FontSize, st.FontWeight, st.Italic, st.ActiveFontFeatures()...) + 2*formControlPadX; lw > w {
 				w = lw
 			}
 		}
@@ -1721,7 +1721,7 @@ func (l *layouter) formControlDefaultSize(node *dom.Node, st *css.Style) (w, h f
 // unstyled <button>/submit input sizes itself (unlike a plain text input,
 // which gets a fixed UA default width regardless of content).
 func (l *layouter) buttonSize(label string, st *css.Style) (float64, float64) {
-	tw := l.m.Measure(label, st.FontFamily, st.FontSize, st.FontWeight, st.Italic)
+	tw := l.m.Measure(label, st.FontFamily, st.FontSize, st.FontWeight, st.Italic, st.ActiveFontFeatures()...)
 	return tw + 2*formControlPadX, st.FontSize + 2*formControlPadY
 }
 
@@ -2131,7 +2131,7 @@ func (l *layouter) splitOverlongWord(items []*InlineItem, maxW float64) (head, t
 	}
 	st := it.Style
 	measure := func(s string) float64 {
-		return l.m.Measure(s, st.FontFamily, st.FontSize, st.FontWeight, st.Italic) + letterSpacingWidth(s, st)
+		return l.m.Measure(s, st.FontFamily, st.FontSize, st.FontWeight, st.Italic, st.ActiveFontFeatures()...) + letterSpacingWidth(s, st)
 	}
 	n := len(runes)
 	for n > 1 && measure(string(runes[:n])) > maxW+fitEpsilon {
@@ -2192,7 +2192,7 @@ func (l *layouter) truncateLineWithEllipsis(line *LineBox, st *css.Style, cw flo
 	}
 	runes := []rune(b.String())
 	measure := func(s string) float64 {
-		return l.m.Measure(s, st.FontFamily, st.FontSize, st.FontWeight, st.Italic)
+		return l.m.Measure(s, st.FontFamily, st.FontSize, st.FontWeight, st.Italic, st.ActiveFontFeatures()...)
 	}
 	for len(runes) > 0 && measure(string(runes)+"…") > cw {
 		runes = runes[:len(runes)-1]

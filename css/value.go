@@ -716,6 +716,15 @@ func (l Length) Negative() bool {
 	return l.Px < 0
 }
 
+// FontFeature is one tag/on-off pair parsed from a font-feature-settings
+// declaration (see parseFontFeatureSettings): Tag is the raw, case-sensitive
+// four-character OpenType feature tag; On is false for an explicit 0 or
+// "off" value, true otherwise (an omitted value defaults to 1, per spec).
+type FontFeature struct {
+	Tag string
+	On  bool
+}
+
 // Style is the fully-computed style of an element, after cascade + inheritance.
 type Style struct {
 	Display    Display
@@ -733,6 +742,22 @@ type Style struct {
 	FontWeight     int     // 400 = normal, 700 = bold
 	FontFamily     FontFamily
 	Italic         bool // font-style: italic|oblique (inherited)
+	// FontVariantNumeric is the OpenType GSUB feature tags font-variant-numeric
+	// requests (e.g. "lnum" for lining-nums, "onum" for oldstyle-nums — see
+	// parseFontVariantNumeric); nil for "normal", the initial value. Inherited,
+	// like the property itself.
+	FontVariantNumeric []string
+	// FontFeatureSettings is font-feature-settings' own raw tag/on-off pairs —
+	// the low-level property CSS Fonts 4 §6.12 says authors "should not" use
+	// for a feature a higher-level property already covers, but which this
+	// engine still honours (it is the only way to reach a feature with no
+	// font-variant-* equivalent, and the real-world case that exposed this
+	// gap, go-webengine/engine's own go-slides report, used it directly: a
+	// deck author reaching for `font-feature-settings:"lnum" 1` is exactly
+	// the "I know the low-level tag" case the property exists for). nil for
+	// "normal", the initial value. Inherited, like the property itself. See
+	// ActiveFontFeatures for how this combines with FontVariantNumeric.
+	FontFeatureSettings []FontFeature
 	// Underline is set by `text-decoration`/`text-decoration-line: underline`,
 	// cleared by any other explicit line value (including "none"). Real CSS
 	// text-decoration-line is NOT an inherited property — instead, a line set
@@ -1541,6 +1566,40 @@ func (h LineHeight) Resolve(fontSize float64) (float64, bool) {
 // Bold reports whether the weight renders as bold.
 func (s *Style) Bold() bool { return s.FontWeight >= 600 }
 
+// ActiveFontFeatures returns the OpenType GSUB feature tags this style's
+// font-variant-numeric and font-feature-settings together request, ready to
+// pass straight to opentype.Face.Shape alongside requiredLigatureFeature.
+// Per CSS Fonts 4 §7.2 ("Interaction with font-feature-settings"),
+// font-variant-* values apply first and font-feature-settings applies last
+// and wins on conflict: a tag font-feature-settings turns off (an explicit
+// 0 or "off") is dropped even when font-variant-numeric would otherwise
+// request it, and a tag it turns on is added even if font-variant-numeric
+// never mentioned it (font-feature-settings:"onum" 1 works with no
+// font-variant-numeric declared at all). Returns nil, same as Shape treats
+// no extra features, when neither property set anything.
+func (s *Style) ActiveFontFeatures() []string {
+	if len(s.FontVariantNumeric) == 0 && len(s.FontFeatureSettings) == 0 {
+		return nil
+	}
+	tags := append([]string(nil), s.FontVariantNumeric...)
+	for _, f := range s.FontFeatureSettings {
+		idx := -1
+		for i, t := range tags {
+			if t == f.Tag {
+				idx = i
+				break
+			}
+		}
+		switch {
+		case f.On && idx == -1:
+			tags = append(tags, f.Tag)
+		case !f.On && idx != -1:
+			tags = append(tags[:idx], tags[idx+1:]...)
+		}
+	}
+	return tags
+}
+
 // BreaksOverlongWords reports whether a single unbreakable "word" wider than
 // its own line may be split at a rune boundary instead of overflowing — see
 // WordBreakAll and OverflowWrapAnywhere's own doc comments for exactly which
@@ -1595,39 +1654,41 @@ func initialStyle() Style {
 // font-family, text-align.
 func inheritFrom(parent Style) Style {
 	return Style{
-		Display:        DisplayInline, // reset (non-inherited)
-		Visibility:     parent.Visibility,
-		UserSelectNone: parent.UserSelectNone, // see its doc comment
-		Color:          parent.Color,
-		Fill:           parent.Fill,
-		FillSet:        parent.FillSet,
-		FillNone:       parent.FillNone,
-		Stroke:         parent.Stroke,
-		StrokeSet:      parent.StrokeSet,
-		StrokeNone:     parent.StrokeNone,
-		Background:     Transparent, // reset
-		FontSize:       parent.FontSize,
-		FontWeight:     parent.FontWeight,
-		FontFamily:     parent.FontFamily,
-		Italic:         parent.Italic,      // inherited
-		Underline:      parent.Underline,   // propagated (see its own doc comment)
-		Width:          Length{Auto: true}, // reset
-		MinWidth:       Length{Auto: true},
-		MaxWidth:       Length{Auto: true},
-		Height:         Length{Auto: true},
-		MinHeight:      Length{Auto: true},
-		MaxHeight:      Length{Auto: true},
-		FlexBasis:      Length{Auto: true},
-		FlexShrink:     1,
-		TextAlign:      parent.TextAlign,      // inherited
-		WhiteSpace:     parent.WhiteSpace,     // inherited
-		TextTransform:  parent.TextTransform,  // inherited
-		LineHeight:     parent.LineHeight,     // inherited
-		LetterSpacing:  parent.LetterSpacing,  // inherited
-		BorderSpacingH: parent.BorderSpacingH, // inherited
-		BorderSpacingV: parent.BorderSpacingV, // inherited
-		BorderCollapse: parent.BorderCollapse, // inherited
-		ImageRendering: parent.ImageRendering, // inherited
+		Display:             DisplayInline, // reset (non-inherited)
+		Visibility:          parent.Visibility,
+		UserSelectNone:      parent.UserSelectNone, // see its doc comment
+		Color:               parent.Color,
+		Fill:                parent.Fill,
+		FillSet:             parent.FillSet,
+		FillNone:            parent.FillNone,
+		Stroke:              parent.Stroke,
+		StrokeSet:           parent.StrokeSet,
+		StrokeNone:          parent.StrokeNone,
+		Background:          Transparent, // reset
+		FontSize:            parent.FontSize,
+		FontWeight:          parent.FontWeight,
+		FontFamily:          parent.FontFamily,
+		Italic:              parent.Italic,              // inherited
+		FontVariantNumeric:  parent.FontVariantNumeric,  // inherited
+		FontFeatureSettings: parent.FontFeatureSettings, // inherited
+		Underline:           parent.Underline,           // propagated (see its own doc comment)
+		Width:               Length{Auto: true},         // reset
+		MinWidth:            Length{Auto: true},
+		MaxWidth:            Length{Auto: true},
+		Height:              Length{Auto: true},
+		MinHeight:           Length{Auto: true},
+		MaxHeight:           Length{Auto: true},
+		FlexBasis:           Length{Auto: true},
+		FlexShrink:          1,
+		TextAlign:           parent.TextAlign,      // inherited
+		WhiteSpace:          parent.WhiteSpace,     // inherited
+		TextTransform:       parent.TextTransform,  // inherited
+		LineHeight:          parent.LineHeight,     // inherited
+		LetterSpacing:       parent.LetterSpacing,  // inherited
+		BorderSpacingH:      parent.BorderSpacingH, // inherited
+		BorderSpacingV:      parent.BorderSpacingV, // inherited
+		BorderCollapse:      parent.BorderCollapse, // inherited
+		ImageRendering:      parent.ImageRendering, // inherited
 		// list-style-type / list-style-position inherit; list-item does not.
 		ListStyleType:     parent.ListStyleType,
 		ListStylePosition: parent.ListStylePosition,

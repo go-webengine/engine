@@ -866,6 +866,21 @@ func (s *Style) apply(d Declaration, emRef float64, parent *Style, vw ...float64
 		case "normal":
 			s.Italic = false
 		}
+	case "font-variant-numeric":
+		if lv == "unset" { // unset is inherit for an inherited property
+			s.inheritProperty(d.Property, parent)
+		} else {
+			s.FontVariantNumeric = parseFontVariantNumeric(lv)
+		}
+	case "font-feature-settings":
+		// Tags are case-sensitive OpenType identifiers (CSS Fonts 4 §6.12), so
+		// this parses the original-case v, not the lowercased lv every other
+		// case here matches on.
+		if lv == "unset" { // unset is inherit for an inherited property
+			s.inheritProperty(d.Property, parent)
+		} else {
+			s.FontFeatureSettings = parseFontFeatureSettings(v)
+		}
 	case "text-decoration", "text-decoration-line":
 		// The shorthand and the longhand are treated alike: only the
 		// "underline" line is tracked (see Style.Underline's own doc
@@ -1599,6 +1614,10 @@ func (s *Style) inheritProperty(prop string, parent *Style) {
 		s.Visibility = parent.Visibility
 	case "font-weight":
 		s.FontWeight = parent.FontWeight
+	case "font-variant-numeric":
+		s.FontVariantNumeric = parent.FontVariantNumeric
+	case "font-feature-settings":
+		s.FontFeatureSettings = parent.FontFeatureSettings
 	case "text-align":
 		s.TextAlign = parent.TextAlign
 	case "white-space":
@@ -2195,6 +2214,93 @@ func isCSSSpace(c byte) bool {
 // first entry the heuristic below recognises wins, so no page changes the
 // typeface it was already getting. What is new is that the names are kept, so
 // an @font-face rule can be matched against them.
+// fontVariantNumericTags maps each font-variant-numeric keyword to the
+// OpenType GSUB feature tag it requests, per CSS Fonts 4 §6.7's table (the
+// spec section fetched for this change, https://www.w3.org/TR/css-fonts-4/).
+var fontVariantNumericTags = map[string]string{
+	"lining-nums":        "lnum",
+	"oldstyle-nums":      "onum",
+	"proportional-nums":  "pnum",
+	"tabular-nums":       "tnum",
+	"diagonal-fractions": "frac",
+	"stacked-fractions":  "afrc",
+	"ordinal":            "ordn",
+	"slashed-zero":       "zero",
+}
+
+// parseFontVariantNumeric maps font-variant-numeric's space-separated
+// keywords (lv already lowercased) to their OpenType tags, in the order they
+// appear. "normal" and an unrecognised/empty value both mean no tags — CSS
+// Fonts 4 §6.7 allows up to one keyword from each of four groups (figure,
+// spacing, fraction, plus the two standalone ordinal/slashed-zero), but every
+// keyword maps to one tag regardless of group, so this does not need to
+// track which group a keyword belongs to to produce the right tag list; an
+// author repeating a group (e.g. "lining-nums oldstyle-nums") is invalid CSS
+// this does not specially reject, same as the rest of this parser.
+func parseFontVariantNumeric(lv string) []string {
+	if lv == "" || lv == "normal" {
+		return nil
+	}
+	var tags []string
+	for _, tok := range strings.Fields(lv) {
+		if tag, ok := fontVariantNumericTags[tok]; ok {
+			tags = append(tags, tag)
+		}
+	}
+	return tags
+}
+
+// parseFontFeatureSettings parses font-feature-settings' comma-separated
+// list of `"tag"` or `"tag" value` entries (CSS Fonts 4 §6.12) into raw
+// tag/on-off pairs. v is the ORIGINAL-case value (feature tags are
+// case-sensitive four-character OpenType identifiers, unlike every other
+// property this file matches on the lowercased lv), trimmed but otherwise
+// unprocessed. "normal" (case-insensitively) and an empty value both mean no
+// features. A value is "on" (the default when omitted, and for "on" or any
+// non-zero integer) or "off" (0 or "off"); a malformed entry — a missing or
+// unterminated quote, a tag that isn't exactly 4 characters — is skipped, as
+// a real UA drops only the invalid entry rather than the whole list (CSS
+// Syntax 3's error-recovery principle), not failing the declaration outright.
+func parseFontFeatureSettings(v string) []FontFeature {
+	v = strings.TrimSpace(v)
+	if v == "" || strings.EqualFold(v, "normal") {
+		return nil
+	}
+	var out []FontFeature
+	for _, part := range splitTopLevelCommas(v) {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if part[0] != '"' && part[0] != '\'' {
+			continue
+		}
+		quote := part[0]
+		closeIdx := strings.IndexByte(part[1:], quote)
+		if closeIdx < 0 {
+			continue
+		}
+		tag := part[1 : 1+closeIdx]
+		if len(tag) != 4 {
+			continue
+		}
+		rest := strings.ToLower(strings.TrimSpace(part[1+closeIdx+1:]))
+		on := true
+		switch rest {
+		case "", "on":
+			on = true
+		case "off":
+			on = false
+		default:
+			if n, err := strconv.Atoi(rest); err == nil {
+				on = n != 0
+			}
+		}
+		out = append(out, FontFeature{Tag: tag, On: on})
+	}
+	return out
+}
+
 func parseFontFamily(lv string) FontFamily {
 	var names []string
 	generic, found := GenericSans, false

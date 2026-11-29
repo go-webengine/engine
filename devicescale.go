@@ -35,7 +35,13 @@ func (e *Engine) media(vpW int) css.Media {
 func (e *Engine) cascade(root *dom.Node, vpW int, sheets []string, containers map[*dom.Node]css.ContainerSize, m layout.Measurer) css.StyleMap {
 	media := e.media(vpW)
 	if m != nil {
-		media.Advance = m.Measure
+		// css.Advance has no features parameter (the cascade resolves ch
+		// before a style's font-variant-numeric/font-feature-settings are
+		// known), so the "0" used for the ch unit is measured with m's
+		// default features only.
+		media.Advance = func(text string, fam css.FontFamily, sizePx float64, weight int, italic bool) float64 {
+			return m.Measure(text, fam, sizePx, weight, italic)
+		}
 	}
 	return css.CascadeMediaContainers(root, media, sheets, containers)
 }

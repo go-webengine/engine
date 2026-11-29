@@ -71,7 +71,7 @@ func (l *layouter) attachMarker(box *Box, st *css.Style, ordinal int) {
 	gap := 0.5 * em
 
 	m := &Marker{Type: st.ListStyleType, Style: ms, Text: text, Ascent: ascent, Glyph: glyph}
-	tw := l.m.Measure(text, ms.FontFamily, ms.FontSize, ms.FontWeight, ms.Italic)
+	tw := l.m.Measure(text, ms.FontFamily, ms.FontSize, ms.FontWeight, ms.Italic, ms.ActiveFontFeatures()...)
 	m.TextX = box.ContentX - gap - tw // right-aligned: right edge at contentX-gap
 	m.TextY = lineTop
 	if glyph {
