@@ -26,6 +26,7 @@ import (
 
 	"github.com/go-opentype/opentype"
 	"github.com/go-webengine/engine/css"
+	"github.com/go-webengine/engine/dom"
 	"github.com/go-webengine/engine/paint"
 )
 
@@ -155,6 +156,10 @@ type Canvas struct {
 	// source and marks describe the group being drawn (paint.SourceCanvas).
 	source    *groupSource
 	imgSource string // the document of the bitmap about to be placed
+
+	// owner is the block-level element the text now being drawn belongs to
+	// (Mark), and textOwner that of the last text shape; see joinable.
+	owner, textOwner *dom.Node
 }
 
 // groupSource is what a canvas is told of the vector image of the group it is
@@ -474,7 +479,7 @@ func (c *Canvas) Glyphs(run *paint.GlyphRun) {
 			lastRun := &prev.Runs[len(prev.Runs)-1]
 			baseline := prev.Bounds.Y + prev.ascent()
 			gap := run.X - (prev.Bounds.X + prev.Bounds.W)
-			if math.Abs(baseline-run.Y) < 0.5 && gap > -1 && gap < 2*run.Size {
+			if math.Abs(baseline-run.Y) < 0.5 && gap > -1 && gap < 2*run.Size && joinable(c.textOwner, c.owner) {
 				// The gap between two words is the space the layout left.
 				if gap > run.Size/20 {
 					lastRun.Text += " "
@@ -488,12 +493,54 @@ func (c *Canvas) Glyphs(run *paint.GlyphRun) {
 				y0 := math.Min(prev.Bounds.Y, top)
 				y1 := math.Max(prev.Bounds.Y+prev.Bounds.H, top+h)
 				prev.Bounds = paint.Rect{X: x0, Y: y0, W: end - x0, H: y1 - y0}
+				if c.owner != nil {
+					c.textOwner = c.owner
+				}
 				return
 			}
 		}
 	}
+	c.textOwner = c.owner
 	c.out.Shapes = append(c.out.Shapes, Shape{Kind: KindText, Bounds: paint.Rect{X: run.X, Y: top, W: end - run.X, H: h}, Runs: []Run{r}})
 }
+
+// Mark implements paint.StructuredCanvas, to know which element each text
+// belongs to: words of different block-level elements (the items of a flex
+// row, the cells of a table, two columns) are never one text box, however
+// near they sit on a baseline. Without the mark a pill's label and the arrow
+// after it, a few pixels apart on one baseline, were one box.
+// An artifact carries no node, so its owner is unknown and it may join: text a
+// ::before generates in the next flex item still joins the item before it.
+func (c *Canvas) Mark(m paint.Mark) { c.owner = blockOf(m.Node) }
+
+var _ paint.StructuredCanvas = (*Canvas)(nil)
+
+// inlineTags are the elements whose text flows with their parent's by default
+// (the phrasing elements of the HTML Standard); any other element is taken
+// for a box of its own. A style that makes one of these a flex item or a
+// block is not seen here: the marks carry the node, not its style.
+var inlineTags = map[string]bool{
+	"a": true, "abbr": true, "b": true, "bdi": true, "bdo": true, "cite": true,
+	"code": true, "data": true, "del": true, "dfn": true, "em": true, "i": true,
+	"ins": true, "kbd": true, "mark": true, "q": true, "s": true, "samp": true,
+	"small": true, "span": true, "strong": true, "sub": true, "sup": true,
+	"time": true, "u": true, "var": true, "font": true, "tt": true, "big": true,
+	"strike": true, "#pseudo": true,
+}
+
+// blockOf is the nearest element at or above n that is not an inline one.
+func blockOf(n *dom.Node) *dom.Node {
+	for a := n; a != nil; a = a.Parent {
+		if a.Type == dom.Element && !inlineTags[a.Tag] {
+			return a
+		}
+	}
+	return nil
+}
+
+// joinable says whether text of the block-level element b may continue a line
+// begun by a's: when either is unknown, or they are the same element.
+func joinable(a, b *dom.Node) bool { return a == nil || b == nil || a == b }
 
 // ascent is the distance from a text shape's top to its baseline: the
 // largest of its runs' ascents, since the runs of a line share one baseline
