@@ -45,6 +45,38 @@ func findBox(b *Box, tag string) *Box {
 	return nil
 }
 
+// findItemByID returns the InlineItem whose own element carries id — an
+// atomic inline-level item (an <img>/form control, or an inline-block/
+// inline-flex NestedBox, including a ::before/::after pseudo-element's own
+// synthetic node) never gets a *Box of its own in box.Children (see
+// InlineItem.NestedBox's own doc comment and paint.go's identical note for
+// Image), so findBox alone cannot reach it. Searches every box's Lines, and
+// recurses into a NestedBox's own Lines/Children the same way applyRelative
+// does, so a NestedBox's descendants are reachable too.
+func findItemByID(b *Box, id string) *InlineItem {
+	if b == nil {
+		return nil
+	}
+	for _, line := range b.Lines {
+		for _, it := range line.Items {
+			if it.Node != nil && it.Node.ID() == id {
+				return it
+			}
+			if it.NestedBox != nil {
+				if got := findItemByID(it.NestedBox, id); got != nil {
+					return got
+				}
+			}
+		}
+	}
+	for _, c := range b.Children {
+		if got := findItemByID(c, id); got != nil {
+			return got
+		}
+	}
+	return nil
+}
+
 func firstLineItems(b *Box) []*InlineItem {
 	if b == nil {
 		return nil
