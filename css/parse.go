@@ -1808,22 +1808,40 @@ func applyMarginInlineShorthand(s *Style, v string, emRef float64) {
 }
 
 // applyPaddingBlockShorthand parses the 1-or-2-value padding-block shorthand
-// onto the top/bottom physical edges.
+// onto the top/bottom physical edges. Each field is still applied
+// independently by applyPaddingSide below (an unparsable field has long left
+// the OTHER field applied — pre-existing, not changed here), but a negative
+// field must reject the WHOLE declaration rather than only itself: checked
+// up front, since a per-field-independent negative check (what applyPaddingSide
+// does on its own) left padding-block:"-1px 2px" applying the valid 2px side
+// while silently dropping only the invalid one.
 func applyPaddingBlockShorthand(s *Style, v string, emRef float64) {
 	fields := strings.Fields(v)
 	if len(fields) == 0 || len(fields) > 2 {
 		return
+	}
+	for _, f := range fields {
+		if l, ok := parseLength(f, emRef); ok && l.Negative() {
+			return
+		}
 	}
 	applyPaddingSide(s, 0, fields[0], emRef)
 	applyPaddingSide(s, 2, fields[len(fields)-1], emRef)
 }
 
 // applyPaddingInlineShorthand parses the 1-or-2-value padding-inline
-// shorthand onto the left/right physical edges.
+// shorthand onto the left/right physical edges — see
+// applyPaddingBlockShorthand's own doc comment for why the negative check
+// runs over both fields before either is applied.
 func applyPaddingInlineShorthand(s *Style, v string, emRef float64) {
 	fields := strings.Fields(v)
 	if len(fields) == 0 || len(fields) > 2 {
 		return
+	}
+	for _, f := range fields {
+		if l, ok := parseLength(f, emRef); ok && l.Negative() {
+			return
+		}
 	}
 	applyPaddingSide(s, 3, fields[0], emRef)
 	applyPaddingSide(s, 1, fields[len(fields)-1], emRef)
@@ -1831,9 +1849,11 @@ func applyPaddingInlineShorthand(s *Style, v string, emRef float64) {
 
 // applyPaddingSide sets side i of the padding (0 top, 1 right, 2 bottom, 3 left):
 // a length is pixels, a percentage is kept as a fraction of the containing block's
-// width for the layout (see Pct4). A value that does not parse changes nothing.
+// width for the layout (see Pct4). A value that does not parse, or that parses
+// negative — padding's grammar is range-restricted to [0,∞] (see Length.Negative's
+// own doc comment) — changes nothing.
 func applyPaddingSide(s *Style, i int, v string, emRef float64) {
-	if l, ok := parseLength(v, emRef); ok && !l.Auto {
+	if l, ok := parseLength(v, emRef); ok && !l.Auto && !l.Negative() {
 		s.PaddingPct.setSide(&s.Padding, i, l)
 	}
 }
@@ -1847,13 +1867,16 @@ func applyMarginVSide(s *Style, i int, v string, emRef float64) {
 }
 
 // applyPaddingShorthand parses the 1-to-4 value padding shorthand, percentages
-// included; auto is 0. A list that does not parse changes nothing.
+// included; auto is 0. A list that does not parse, or where any one value is
+// negative (padding's grammar is range-restricted to [0,∞]: see Length.Negative's
+// own doc comment — CSS error handling drops the WHOLE shorthand when one of
+// its component values is invalid, not just that one side), changes nothing.
 func applyPaddingShorthand(s *Style, v string, emRef float64) {
 	fields := strings.Fields(v)
 	ls := make([]Length, 0, len(fields))
 	for _, f := range fields {
 		l, ok := parseLength(f, emRef)
-		if !ok {
+		if !ok || l.Negative() {
 			return
 		}
 		if l.Auto {
