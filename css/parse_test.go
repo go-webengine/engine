@@ -904,6 +904,25 @@ func TestApplyFontFeatureSettings(t *testing.T) {
 	if want := []FontFeature{{Tag: "PNUM", On: true}}; !slices.Equal(s.FontFeatureSettings, want) {
 		t.Errorf(`font-feature-settings:"PNUM" = %v, want %v (tag case preserved)`, s.FontFeatureSettings, want)
 	}
+	// Malformed entries are skipped individually (CSS Syntax 3 error
+	// recovery), not failing the whole declaration: an empty entry (stray
+	// comma), an unquoted tag, and a tag whose quoted length isn't 4.
+	apply(`"pnum", , unquoted, "toolong5"`)
+	if want := []FontFeature{{Tag: "pnum", On: true}}; !slices.Equal(s.FontFeatureSettings, want) {
+		t.Errorf(`font-feature-settings:malformed entries = %v, want %v (only "pnum" valid)`, s.FontFeatureSettings, want)
+	}
+	apply(`"lnum`) // unterminated quote: the one entry is skipped
+	if s.FontFeatureSettings != nil {
+		t.Errorf(`font-feature-settings:unterminated quote = %v, want nil`, s.FontFeatureSettings)
+	}
+	apply(`"tnum" on, "zero" off`) // the "on"/"off" keywords, spelled out
+	if want := []FontFeature{{Tag: "tnum", On: true}, {Tag: "zero", On: false}}; !slices.Equal(s.FontFeatureSettings, want) {
+		t.Errorf(`font-feature-settings:"tnum" on, "zero" off = %v, want %v`, s.FontFeatureSettings, want)
+	}
+	apply(`"frac" bogus`) // an unparseable value defaults to on, same as omitted
+	if want := []FontFeature{{Tag: "frac", On: true}}; !slices.Equal(s.FontFeatureSettings, want) {
+		t.Errorf(`font-feature-settings:"frac" bogus = %v, want %v (malformed value defaults to on)`, s.FontFeatureSettings, want)
+	}
 	apply("normal")
 	if s.FontFeatureSettings != nil {
 		t.Errorf("font-feature-settings:normal = %v, want nil", s.FontFeatureSettings)
@@ -924,6 +943,11 @@ func TestApplyFontFeatureSettings(t *testing.T) {
 // side of CSS Fonts 4 §7.2: font-feature-settings applies after
 // font-variant-numeric and wins on conflict.
 func TestActiveFontFeaturesFeatureSettingsWinsOnConflict(t *testing.T) {
+	bare := initialStyle()
+	if got := bare.ActiveFontFeatures(); got != nil {
+		t.Errorf("ActiveFontFeatures() = %v, want nil (neither property set, the common case)", got)
+	}
+
 	s := initialStyle()
 	s.apply(Declaration{Property: "font-variant-numeric", Value: "proportional-nums"}, 16, nil)
 	s.apply(Declaration{Property: "font-feature-settings", Value: `"pnum" 0`}, 16, nil)
@@ -937,6 +961,21 @@ func TestActiveFontFeaturesFeatureSettingsWinsOnConflict(t *testing.T) {
 	s2.apply(Declaration{Property: "font-feature-settings", Value: `"onum" 1`}, 16, nil)
 	if want := []string{"onum"}; !slices.Equal(s2.ActiveFontFeatures(), want) {
 		t.Errorf(`ActiveFontFeatures() = %v, want %v (font-feature-settings alone, no font-variant-numeric needed)`, s2.ActiveFontFeatures(), want)
+	}
+
+	// Turning a tag ON that font-variant-numeric already requested, or OFF a
+	// tag nothing requested, is a no-op either way (no duplicate, no panic).
+	s3 := initialStyle()
+	s3.apply(Declaration{Property: "font-variant-numeric", Value: "tabular-nums"}, 16, nil)
+	s3.apply(Declaration{Property: "font-feature-settings", Value: `"tnum" 1`}, 16, nil)
+	if want := []string{"tnum"}; !slices.Equal(s3.ActiveFontFeatures(), want) {
+		t.Errorf(`ActiveFontFeatures() = %v, want %v (font-feature-settings re-requesting an already-active tag is a no-op)`, s3.ActiveFontFeatures(), want)
+	}
+
+	s4 := initialStyle()
+	s4.apply(Declaration{Property: "font-feature-settings", Value: `"zero" 0`}, 16, nil)
+	if got := s4.ActiveFontFeatures(); got != nil {
+		t.Errorf(`ActiveFontFeatures() = %v, want nil (turning off a tag nothing requested is a no-op)`, got)
 	}
 }
 
