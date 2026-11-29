@@ -168,6 +168,77 @@ func TestCSSBackgroundImagePhotoIsJPEGCompressed(t *testing.T) {
 	}
 }
 
+// hugeOpaqueImage reports a fully opaque 1-pixel-tall but extremely wide
+// bitmap: wide enough (1<<16) to trip the Go JPEG encoder's own hard size
+// limit without allocating anywhere near that many real pixels.
+type hugeOpaqueImage struct{}
+
+func (hugeOpaqueImage) ColorModel() color.Model { return color.NRGBAModel }
+func (hugeOpaqueImage) Bounds() image.Rectangle { return image.Rect(0, 0, 1<<16, 1) }
+func (hugeOpaqueImage) At(int, int) color.Color { return color.NRGBA{A: 255} }
+
+// TestJpegPhotoFallsBackOnEncodeError exercises jpegPhoto's own error path
+// (pdfcanvas.go:273): an image the Go JPEG encoder refuses (too large) must
+// report ok=false, not panic or hand back a broken stream, so Canvas.Image
+// has something real to fall back from.
+func TestJpegPhotoFallsBackOnEncodeError(t *testing.T) {
+	if _, ok := jpegPhoto(hugeOpaqueImage{}); ok {
+		t.Fatal("jpegPhoto reported ok=true for an image the JPEG encoder must reject (width 1<<16)")
+	}
+}
+
+// scanProbe is opaque everywhere except, optionally, at one named pixel; it
+// has no Opaque() method, so isOpaque must take its per-pixel fallback scan
+// (pdfcanvas.go:287-294) to answer it.
+type scanProbe struct {
+	w, h int
+	seam image.Point // out of bounds: every pixel is opaque
+}
+
+func (p scanProbe) ColorModel() color.Model { return color.NRGBAModel }
+func (p scanProbe) Bounds() image.Rectangle { return image.Rect(0, 0, p.w, p.h) }
+func (p scanProbe) At(x, y int) color.Color {
+	if x == p.seam.X && y == p.seam.Y {
+		return color.NRGBA{R: 1, G: 2, B: 3, A: 254}
+	}
+	return color.NRGBA{R: 1, G: 2, B: 3, A: 255}
+}
+
+// TestIsOpaqueScansFallbackPixels pins down the fallback scan's own alpha
+// test (pdfcanvas.go:290): one pixel short of full alpha must be enough to
+// flip the answer, in either direction.
+func TestIsOpaqueScansFallbackPixels(t *testing.T) {
+	allOpaque := scanProbe{w: 4, h: 4, seam: image.Point{X: -1, Y: -1}}
+	if !isOpaque(allOpaque) {
+		t.Error("isOpaque = false for an image whose every pixel is fully opaque (fallback scan, no Opaque() method)")
+	}
+	oneTransparent := scanProbe{w: 4, h: 4, seam: image.Point{X: 2, Y: 3}}
+	if isOpaque(oneTransparent) {
+		t.Error("isOpaque = true for an image with one pixel at alpha 254 (fallback scan should have caught it)")
+	}
+}
+
+// opaqueLies implements Opaque() reporting a fixed answer that disagrees
+// with its own pixels, which are always actually opaque: an assertion on
+// isOpaque's return value (not a panic) then tells whether the fast path
+// (pdfcanvas.go:284) was really taken, since a scan of the real pixels
+// would answer the opposite of a false claim.
+type opaqueLies struct{ claim bool }
+
+func (opaqueLies) ColorModel() color.Model { return color.NRGBAModel }
+func (opaqueLies) Bounds() image.Rectangle { return image.Rect(0, 0, 2, 2) }
+func (opaqueLies) At(int, int) color.Color { return color.NRGBA{A: 255} } // really always opaque
+func (o opaqueLies) Opaque() bool          { return o.claim }
+
+func TestIsOpaqueTrustsOpaqueFastPathOverPixels(t *testing.T) {
+	if isOpaque(opaqueLies{claim: false}) {
+		t.Error("isOpaque = true, want the Opaque() fast path's false trusted over the (actually opaque) pixels")
+	}
+	if !isOpaque(opaqueLies{claim: true}) {
+		t.Error("isOpaque = false, want the Opaque() fast path's true value")
+	}
+}
+
 func imgRect() paint.Rect { return paint.Rect{W: 100, H: 100} }
 
 // soleImageFilterAndLen serialises doc (which must hold exactly one page,
