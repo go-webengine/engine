@@ -176,10 +176,11 @@ func applyLineItemRelative(it *InlineItem, cbW, cbH float64) {
 	default:
 		return
 	}
+	// No dx==0&&dy==0 fast-path guard here: translateBox (floats.go) already
+	// carries that identical guard as its own first statement, and adding a
+	// literal 0 to it.X/it.Y is an exact no-op in IEEE 754 either way, so a
+	// second one here would be pure duplication with nothing to show for it.
 	dx, dy := relativeOffset(it.Style, cbW, cbH)
-	if dx == 0 && dy == 0 {
-		return
-	}
 	it.X += dx
 	it.Y += dy
 	if it.NestedBox != nil {
