@@ -1,0 +1,203 @@
+// Copyright (c) the go-webengine/engine authors.
+// SPDX-License-Identifier: BSD-3-Clause
+
+package pdfcanvas
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"image"
+	"image/color"
+	"image/png"
+	"math"
+	"testing"
+
+	"github.com/go-pdfkit/pdfkit"
+	"rsc.io/pdf"
+
+	"github.com/go-webengine/engine"
+	"github.com/go-webengine/engine/paint"
+)
+
+// plasmaPhoto builds a deterministic w×h opaque image whose channels vary
+// smoothly in both axes (a few overlaid sine waves per channel, like a
+// simple photograph): good material for DCT (low spatial frequencies, so
+// JPEG keeps very few coefficients) while still changing from one pixel to
+// the next, so a generic byte-oriented compressor (FlateDecode on raw RGB
+// samples) cannot just run-length it away. A flat gradient or solid colour
+// would flatter both equally and prove nothing; real noise would flatter
+// neither. This is report go-slides's own repro in miniature: an 8.7 MB
+// real photograph is exactly the "many smooth low-frequency regions, not
+// byte-identical to its neighbour" shape this approximates.
+func plasmaPhoto(w, h int) *image.NRGBA {
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			fx, fy := float64(x), float64(y)
+			r := 128 + 60*math.Sin(fx/23) + 40*math.Sin(fy/31) + 25*math.Sin((fx+fy)/17)
+			g := 128 + 60*math.Sin(fx/19+1) + 40*math.Sin(fy/29+2) + 25*math.Sin((fx-fy)/13)
+			b := 128 + 60*math.Sin(fx/27+2) + 40*math.Sin(fy/21+1) + 25*math.Sin((fx*0.5+fy)/11)
+			img.Set(x, y, color.NRGBA{R: clamp8(r), G: clamp8(g), B: clamp8(b), A: 255})
+		}
+	}
+	return img
+}
+
+func clamp8(v float64) uint8 {
+	if v < 0 {
+		return 0
+	}
+	if v > 255 {
+		return 255
+	}
+	return uint8(v)
+}
+
+// TestLargeOpaqueImageIsEmbeddedAsJPEG is the unit-level check on Canvas.Image
+// itself: an opaque image at or above jpegPhotoPixels is re-encoded as JPEG
+// (/DCTDecode) rather than taking pdfkit's default raw-samples-under-
+// /FlateDecode path, and the DCTDecode stream is markedly smaller than what
+// the default path produces for the same pixels — the mechanism go-slides
+// measured as a 4x-9x blowup on their CSS background-image photographs.
+func TestLargeOpaqueImageIsEmbeddedAsJPEG(t *testing.T) {
+	img := plasmaPhoto(320, 240) // 76,800px, clears jpegPhotoPixels (40,000)
+
+	doc := pdfkit.New(pdfkit.Options{})
+	newPage := doc.AddPage(pdfkit.NewPageSize(100, 100))
+	New(newPage, 1, nil).Image(img, imgRect())
+	newFilter, newLen := soleImageFilterAndLen(t, doc, newPage)
+	if newFilter != "DCTDecode" {
+		t.Fatalf("Filter = %q, want DCTDecode for a %dx%d opaque image", newFilter, img.Bounds().Dx(), img.Bounds().Dy())
+	}
+
+	// The behaviour being fixed: pdfkit's own default path for the exact
+	// same pixels, called directly (bypassing Canvas.Image's JPEG step).
+	oldDoc := pdfkit.New(pdfkit.Options{})
+	oldPage := oldDoc.AddPage(pdfkit.NewPageSize(100, 100))
+	oldPage.DrawImage(img, pdfkit.Rect{Width: 100, Height: 100})
+	oldFilter, oldLen := soleImageFilterAndLen(t, oldDoc, oldPage)
+	if oldFilter != "FlateDecode" {
+		t.Fatalf("baseline Filter = %q, want FlateDecode (this is pdfkit's documented default)", oldFilter)
+	}
+
+	rawRGB := int64(img.Bounds().Dx() * img.Bounds().Dy() * 3)
+	if newLen >= oldLen {
+		t.Errorf("DCTDecode length %d, want it smaller than the FlateDecode baseline %d", newLen, oldLen)
+	}
+	if newLen*2 >= oldLen {
+		t.Errorf("DCTDecode length %d is not meaningfully smaller than the FlateDecode baseline %d (want well under half)", newLen, oldLen)
+	}
+	if ratio := float64(oldLen) / float64(rawRGB); ratio < 0.5 {
+		t.Errorf("baseline FlateDecode length %d is only %.2fx the raw RGB byte count %d: this synthetic image no longer demonstrates the blowup (want the default path close to the raw size)", oldLen, ratio, rawRGB)
+	}
+	t.Logf("%dx%d opaque image: raw RGB %d bytes, FlateDecode(default) %d bytes, DCTDecode(fixed) %d bytes", img.Bounds().Dx(), img.Bounds().Dy(), rawRGB, oldLen, newLen)
+}
+
+// TestTransparentLargeImageStaysLossless: DrawJPEG has no soft mask, so an
+// image with any transparency must keep the default, lossless path even
+// above jpegPhotoPixels.
+func TestTransparentLargeImageStaysLossless(t *testing.T) {
+	src := plasmaPhoto(320, 240)
+	img := image.NewNRGBA(src.Bounds())
+	draw := img.Pix
+	copy(draw, src.Pix)
+	// One transparent pixel is enough to fail isOpaque.
+	img.SetNRGBA(0, 0, color.NRGBA{A: 0})
+
+	doc := pdfkit.New(pdfkit.Options{})
+	pg := doc.AddPage(pdfkit.NewPageSize(100, 100))
+	New(pg, 1, nil).Image(img, imgRect())
+	filter, _ := soleImageFilterAndLen(t, doc, pg)
+	if filter != "FlateDecode" {
+		t.Errorf("Filter = %q for an image with transparency, want FlateDecode (DrawJPEG would drop the alpha)", filter)
+	}
+}
+
+// TestSmallOpaqueImageStaysLossless: below jpegPhotoPixels (an icon, a small
+// logo) the lossless path stays, since JPEG's fixed overhead and block
+// artifacts are a worse trade at that size.
+func TestSmallOpaqueImageStaysLossless(t *testing.T) {
+	img := plasmaPhoto(40, 40) // 1,600px, well under jpegPhotoPixels
+	doc := pdfkit.New(pdfkit.Options{})
+	pg := doc.AddPage(pdfkit.NewPageSize(100, 100))
+	New(pg, 1, nil).Image(img, imgRect())
+	filter, _ := soleImageFilterAndLen(t, doc, pg)
+	if filter != "FlateDecode" {
+		t.Errorf("Filter = %q for a 40x40 opaque image, want FlateDecode (below jpegPhotoPixels)", filter)
+	}
+}
+
+// TestCSSBackgroundImagePhotoIsJPEGCompressed is the end-to-end repro of the
+// go-slides report: a real `background: url(...) center / cover no-repeat`
+// rule (not a Marp ![bg], but the same paint.Canvas.Image call either way —
+// paint/vector.go's bgBitmap and its <img> counterpart both end here)
+// painting a large opaque photo-like image onto a full-bleed section, laid
+// out and drawn through the real engine+paint pipeline, must produce a
+// DCTDecode XObject.
+func TestCSSBackgroundImagePhotoIsJPEGCompressed(t *testing.T) {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, plasmaPhoto(320, 240)); err != nil {
+		t.Fatal(err)
+	}
+	uri := "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+	html := `<!DOCTYPE html><html><body style="margin:0">
+<section style="width:320px;height:240px;background:url(` + uri + `) center / cover no-repeat"></section>
+</body></html>`
+
+	e := engine.New()
+	e.DisableJS = true
+	l, err := e.LayoutHTML(context.Background(), html, "", image.Rect(0, 0, 320, 240))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := pdfkit.New(pdfkit.Options{})
+	pg := doc.AddPage(pdfkit.NewPageSize(240, 180))
+	c := New(pg, 0.75, nil)
+	l.PaintVector(c)
+	if c.Err != nil {
+		t.Fatal(c.Err)
+	}
+	filter, length := soleImageFilterAndLen(t, doc, pg)
+	if filter != "DCTDecode" {
+		t.Errorf("CSS background-image Filter = %q, want DCTDecode", filter)
+	}
+	rawRGB := int64(320 * 240 * 3)
+	if length >= rawRGB {
+		t.Errorf("embedded background image is %d bytes, not smaller than its raw RGB size %d: the blowup go-slides measured", length, rawRGB)
+	}
+}
+
+func imgRect() paint.Rect { return paint.Rect{W: 100, H: 100} }
+
+// soleImageFilterAndLen serialises doc (which must hold exactly one page,
+// with exactly one image XObject on it) and reads back, with rsc.io/pdf, an
+// independent reader, that image's /Filter and its *stored* stream length
+// (the embedded, filtered byte count — what the file actually spends on
+// it, not the decoded pixel count).
+func soleImageFilterAndLen(t *testing.T, doc *pdfkit.Document, _ *pdfkit.Page) (filter string, length int64) {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := doc.Write(&buf); err != nil {
+		t.Fatal(err)
+	}
+	r, err := pdf.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	xo := r.Page(1).V.Key("Resources").Key("XObject")
+	var found []string
+	for _, k := range xo.Keys() {
+		v := xo.Key(k)
+		if v.Key("Subtype").Name() != "Image" {
+			continue
+		}
+		found = append(found, k)
+		filter = v.Key("Filter").Name()
+		length = v.Key("Length").Int64()
+	}
+	if len(found) != 1 {
+		t.Fatalf("page has %d image XObjects (%v), want exactly 1", len(found), found)
+	}
+	return filter, length
+}
