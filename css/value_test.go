@@ -86,6 +86,37 @@ func TestLengthResolve(t *testing.T) {
 	}
 }
 
+// TestLengthNegative covers Length.Negative directly, including the one case
+// parseLength itself never produces — Auto=true with a leftover negative Px
+// — so the method's own `if l.Auto { return false }` guard (padding's
+// applyPaddingShorthand/applyPaddingBlockShorthand/applyPaddingInlineShorthand
+// all rely on an "auto" field reading as NOT negative, see their own doc
+// comments) is pinned by a case where it is the only thing standing between
+// a correct answer and a wrong one, not one that happens to agree with it
+// because Px defaults to 0 on every Auto length parseLength actually returns.
+func TestLengthNegative(t *testing.T) {
+	cases := []struct {
+		name string
+		l    Length
+		want bool
+	}{
+		{"zero px", Length{Px: 0}, false},
+		{"positive px", Length{Px: 5}, false},
+		{"negative px", Length{Px: -5}, true},
+		{"zero percent", Length{IsPercent: true, Percent: 0}, false},
+		{"positive percent", Length{IsPercent: true, Percent: 0.1}, false},
+		{"negative percent", Length{IsPercent: true, Percent: -0.1}, true},
+		{"auto", Length{Auto: true}, false},
+		{"auto with a negative px leftover", Length{Auto: true, Px: -5}, false},
+		{"auto with a negative percent leftover", Length{Auto: true, IsPercent: true, Percent: -0.1}, false},
+	}
+	for _, c := range cases {
+		if got := c.l.Negative(); got != c.want {
+			t.Errorf("%s: %+v.Negative() = %v, want %v", c.name, c.l, got, c.want)
+		}
+	}
+}
+
 func TestParseEdges(t *testing.T) {
 	cases := []struct {
 		in   string
