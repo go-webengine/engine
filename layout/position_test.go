@@ -547,6 +547,40 @@ func TestRelativeOffsetAppliesToInlineBlockPseudoElement(t *testing.T) {
 	}
 }
 
+// TestApplyLineItemRelativeSkipsPlainTextItem is the function's own Scope
+// note, pinned: a plain (non-atomic) inline item's InlineItem — Image,
+// FormControl and NestedBox all nil, as for an ordinary text run — is not
+// shifted here even when its Style is position:relative with a real offset,
+// because it is not an atomic in-flow box (see applyLineItemRelative's doc
+// comment for why that CSS case is deliberately out of scope). Called
+// directly: a text run's own InlineItem is never reachable by id through
+// layoutHTML/findItemByID, so this is the only way to construct one with a
+// position:relative Style and check it is left alone. Asserted first (ahead
+// of TestApplyLineItemRelativeNilStyleIsNoop in this file) so dropping the
+// guard this pins reads as its own assertion failure in `go test`'s plain
+// output, not only as the later test's nil-Style panic swallowing it.
+func TestApplyLineItemRelativeSkipsPlainTextItem(t *testing.T) {
+	st := &css.Style{Position: css.PositionRelative, Left: css.Length{Px: 50}}
+	it := &InlineItem{Text: "hi", Style: st, X: 12, Y: 3}
+	applyLineItemRelative(it, 400, 300)
+	assertF(t, "it.X", it.X, 12)
+	assertF(t, "it.Y", it.Y, 3)
+}
+
+// TestApplyLineItemRelativeNilStyleIsNoop guards applyLineItemRelative's own
+// nil-Style check directly: an InlineItem can carry one (see InlineItem.Style's
+// doc comment), and the very next statement after that check reads
+// it.Style.Position, so skipping the check would panic rather than silently
+// misbehave — but only on a path no full-layout fixture happens to exercise,
+// since every element layoutHTML ever produces carries a real Style. Called
+// directly, bypassing layout, to reach that path at all.
+func TestApplyLineItemRelativeNilStyleIsNoop(t *testing.T) {
+	it := &InlineItem{Image: &dom.Node{}, X: 7, Y: 9}
+	applyLineItemRelative(it, 400, 300) // must not panic on nil Style
+	assertF(t, "it.X", it.X, 7)
+	assertF(t, "it.Y", it.Y, 9)
+}
+
 // layoutHTMLHeight is like layoutHTML but also returns the reported page height.
 func layoutHTMLHeight(t *testing.T, src string, vpW float64) (*Box, float64) {
 	t.Helper()
