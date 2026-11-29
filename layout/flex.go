@@ -88,6 +88,7 @@ func (l *layouter) flex(box *Box, node *dom.Node, st *css.Style, cx, cw, top flo
 			return l.placeInlineSegments(box, inline, st, cx, cw, b, pre)
 		}
 		lines, bottom := l.layoutInline(inline, st, cx, cw, top, pre)
+		bottom = alignInlineFlexItems(lines, st.AlignItems, bottom)
 		box.Lines = lines
 		return bottom
 	}
@@ -722,6 +723,67 @@ func distribute(j css.Justify, free float64, n int) (offset, gap float64) {
 	default: // JustifyStart
 		return 0, 0
 	}
+}
+
+// alignInlineFlexItems applies the flex container's align-items to the lines
+// produced by flex()'s own text+element fallback (the hasDirectText branch
+// above, taken whenever a flex container mixes bare text with real element
+// children, or has no element children at all). Without this, every item on
+// the line kept whatever position plain CSS 2.1 inline layout's own default
+// vertical-align:baseline gives it — and a replaced element's (e.g. <img>'s)
+// baseline synthesizes to its OWN bottom margin edge (CSS 2.1 §10.8.1), so a
+// shorter text item next to a tall image always sat glued to the image's
+// bottom edge, regardless of what align-items said (confirmed live: a
+// go-slides deck header holding `<img>` then bare text, reported against
+// engine v0.17.0, align-items tested with flex-start/center/flex-end/stretch,
+// all ignored — still reproduced at HEAD before this fix via
+// TestFlexMixedTextAndImageHonorsAlignItems).
+//
+// AlignStretch has no cross size to grow an ordinary inline item INTO here
+// (nothing in this fallback resizes a line item to fill the line, unlike a
+// real flexItem's own box) and keeps the cross-start-flush position, the same
+// place a real but unstretchable flex item ends up.
+//
+// It also corrects a single line's own cross size (and the bottom edge this
+// returns) from CSS 2.1's baseline+descent accounting (lineMetrics' own job,
+// right for ordinary text) down to the tallest item's own box height: none of
+// this engine's four AlignItems values is true baseline alignment (parseAlignItems
+// maps the CSS keyword "baseline" itself to AlignFlexStart), so a line here
+// never needs descender room past an item's own bottom edge. Confirmed live:
+// an <img> (whose synthesized baseline sits at its own bottom edge, CSS 2.1
+// §10.8.1, so it contributes zero "descent") beside a short text run left a
+// phantom gap below both — the flex container came out taller than its
+// tallest item. Scoped to the single-line case: a wrapped multi-line mixed
+// container's inter-line spacing already isn't modelled by this fallback (see
+// flex's own doc comment above), so lines beyond the first keep their
+// existing cumulative Y to avoid opening a NEW gap between them.
+func alignInlineFlexItems(lines []*LineBox, ai css.AlignItems, bottom float64) float64 {
+	for _, line := range lines {
+		var lineH float64
+		for _, it := range line.Items {
+			if it.LineHeight > lineH {
+				lineH = it.LineHeight
+			}
+		}
+		if len(lines) == 1 && lineH < line.H {
+			bottom -= line.H - lineH
+			line.H = lineH
+		}
+		for _, it := range line.Items {
+			y := line.Y // AlignFlexStart, AlignStretch: cross-start edge
+			switch ai {
+			case css.AlignFlexEnd:
+				y = line.Y + line.H - it.LineHeight
+			case css.AlignCenterItems:
+				y = line.Y + (line.H-it.LineHeight)/2
+			}
+			if it.NestedBox != nil {
+				translateBox(it.NestedBox, 0, y-it.Y)
+			}
+			it.Y = y
+		}
+	}
+	return bottom
 }
 
 // crossOffset returns the cross-axis offset of an item's outer box within the
