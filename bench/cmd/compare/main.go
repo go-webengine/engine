@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
@@ -241,15 +242,29 @@ func chromeShot(alloc context.Context, url string, w, h int, settle, timeout tim
 	tctx, tcancel := context.WithTimeout(ctx, timeout)
 	defer tcancel()
 
-	var buf []byte
 	start := time.Now()
-	err := chromedp.Run(tctx,
-		emulation.SetDeviceMetricsOverride(int64(w), int64(h), 1, false),
-		network.SetCacheDisabled(true),
-		chromedp.Navigate(url),
-		chromedp.Sleep(settle),
-		fullPageShot(w, &buf),
-	)
+	buf, err := chromedp.Run(tctx, func(ctx context.Context, t *chromedp.Target) ([]byte, error) {
+		if _, err := cdp.Call(ctx, t, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
+			Width:             int64(w),
+			Height:            int64(h),
+			DeviceScaleFactor: 1,
+			Mobile:            false,
+		}); err != nil {
+			return nil, err
+		}
+		if _, err := cdp.Call(ctx, t, network.SetCacheDisabled, network.SetCacheDisabledParams{
+			CacheDisabled: true,
+		}); err != nil {
+			return nil, err
+		}
+		if _, err := chromedp.Navigate(url)(ctx, t); err != nil {
+			return nil, err
+		}
+		if _, err := chromedp.Sleep(settle)(ctx, t); err != nil {
+			return nil, err
+		}
+		return fullPageShot(ctx, t, w)
+	})
 	el := time.Since(start)
 	if err != nil {
 		return nil, 0, err
@@ -259,32 +274,31 @@ func chromeShot(alloc context.Context, url string, w, h int, settle, timeout tim
 
 // fullPageShot captures the entire page (beyond the viewport) at scale 1,
 // clamped to viewport width w so it matches webengine's output column.
-func fullPageShot(w int, buf *[]byte) chromedp.Action {
-	return chromedp.ActionFunc(func(ctx context.Context) error {
-		_, _, _, _, _, cssContentSize, err := page.GetLayoutMetrics().Do(ctx)
-		if err != nil {
-			return err
-		}
-		clipW := cssContentSize.Width
-		if clipW > float64(w) {
-			clipW = float64(w)
-		}
-		data, err := page.CaptureScreenshot().
-			WithFormat(page.CaptureScreenshotFormatPng).
-			WithCaptureBeyondViewport(true).
-			WithClip(&page.Viewport{
-				X:      0,
-				Y:      0,
-				Width:  clipW,
-				Height: cssContentSize.Height,
-				Scale:  1,
-			}).Do(ctx)
-		if err != nil {
-			return err
-		}
-		*buf = data
-		return nil
+func fullPageShot(ctx context.Context, t *chromedp.Target, w int) ([]byte, error) {
+	metrics, err := cdp.Call(ctx, t, page.GetLayoutMetrics, cdp.Empty{})
+	if err != nil {
+		return nil, err
+	}
+	clipW := metrics.CSSContentSize.Width
+	if clipW > float64(w) {
+		clipW = float64(w)
+	}
+	beyondViewport := true
+	res, err := cdp.Call(ctx, t, page.CaptureScreenshot, page.CaptureScreenshotParams{
+		Format:                page.CaptureScreenshotFormatPng,
+		CaptureBeyondViewport: &beyondViewport,
+		Clip: &page.Viewport{
+			X:      0,
+			Y:      0,
+			Width:  clipW,
+			Height: metrics.CSSContentSize.Height,
+			Scale:  1,
+		},
 	})
+	if err != nil {
+		return nil, err
+	}
+	return res.Data, nil
 }
 
 func median(xs []float64) float64 {
