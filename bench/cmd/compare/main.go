@@ -269,14 +269,7 @@ func chromeShot(alloc context.Context, url string, w, h int, settle, timeout tim
 				_, err := chromedp.Sleep(settle)(ctx, t)
 				return err
 			},
-			func() error {
-				data, err := fullPageShot(ctx, t, w)
-				if err != nil {
-					return err
-				}
-				buf = data
-				return nil
-			},
+			assignStep(&buf, func() ([]byte, error) { return fullPageShot(ctx, t, w) }),
 		)
 		return chromedp.Void{}, err
 	})
@@ -299,45 +292,50 @@ func runSteps(steps ...func() error) error {
 	return nil
 }
 
+// assignStep returns a runSteps step that calls fn, stores its result in
+// *dst, and stops the pipeline on error. It is the one error-check site every
+// "call this, keep the value" step in this file goes through, so a single
+// unit test on it covers every one of its uses.
+func assignStep[T any](dst *T, fn func() (T, error)) func() error {
+	return func() error {
+		v, err := fn()
+		if err != nil {
+			return err
+		}
+		*dst = v
+		return nil
+	}
+}
+
 // fullPageShot captures the entire page (beyond the viewport) at scale 1,
 // clamped to viewport width w so it matches webengine's output column.
 func fullPageShot(ctx context.Context, t *chromedp.Target, w int) ([]byte, error) {
-	var clipW, clipH float64
-	var data []byte
+	var metrics page.GetLayoutMetricsResult
+	var shot page.CaptureScreenshotResult
 	err := runSteps(
-		func() error {
-			metrics, err := cdp.Call(ctx, t, page.GetLayoutMetrics, cdp.Empty{})
-			if err != nil {
-				return err
-			}
-			clipW = metrics.CSSContentSize.Width
+		assignStep(&metrics, func() (page.GetLayoutMetricsResult, error) {
+			return cdp.Call(ctx, t, page.GetLayoutMetrics, cdp.Empty{})
+		}),
+		assignStep(&shot, func() (page.CaptureScreenshotResult, error) {
+			clipW := metrics.CSSContentSize.Width
 			if clipW > float64(w) {
 				clipW = float64(w)
 			}
-			clipH = metrics.CSSContentSize.Height
-			return nil
-		},
-		func() error {
 			beyondViewport := true
-			res, err := cdp.Call(ctx, t, page.CaptureScreenshot, page.CaptureScreenshotParams{
+			return cdp.Call(ctx, t, page.CaptureScreenshot, page.CaptureScreenshotParams{
 				Format:                page.CaptureScreenshotFormatPng,
 				CaptureBeyondViewport: &beyondViewport,
 				Clip: &page.Viewport{
 					X:      0,
 					Y:      0,
 					Width:  clipW,
-					Height: clipH,
+					Height: metrics.CSSContentSize.Height,
 					Scale:  1,
 				},
 			})
-			if err != nil {
-				return err
-			}
-			data = res.Data
-			return nil
-		},
+		}),
 	)
-	return data, err
+	return shot.Data, err
 }
 
 func median(xs []float64) float64 {
