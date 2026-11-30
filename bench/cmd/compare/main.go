@@ -243,27 +243,42 @@ func chromeShot(alloc context.Context, url string, w, h int, settle, timeout tim
 	defer tcancel()
 
 	start := time.Now()
-	buf, err := chromedp.Run(tctx, func(ctx context.Context, t *chromedp.Target) ([]byte, error) {
-		if _, err := cdp.Call(ctx, t, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
-			Width:             int64(w),
-			Height:            int64(h),
-			DeviceScaleFactor: 1,
-			Mobile:            false,
-		}); err != nil {
-			return nil, err
-		}
-		if _, err := cdp.Call(ctx, t, network.SetCacheDisabled, network.SetCacheDisabledParams{
-			CacheDisabled: true,
-		}); err != nil {
-			return nil, err
-		}
-		if _, err := chromedp.Navigate(url)(ctx, t); err != nil {
-			return nil, err
-		}
-		if _, err := chromedp.Sleep(settle)(ctx, t); err != nil {
-			return nil, err
-		}
-		return fullPageShot(ctx, t, w)
+	var buf []byte
+	_, err := chromedp.Run(tctx, func(ctx context.Context, t *chromedp.Target) (chromedp.Void, error) {
+		err := runSteps(
+			func() error {
+				_, err := cdp.Call(ctx, t, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
+					Width:             int64(w),
+					Height:            int64(h),
+					DeviceScaleFactor: 1,
+					Mobile:            false,
+				})
+				return err
+			},
+			func() error {
+				_, err := cdp.Call(ctx, t, network.SetCacheDisabled, network.SetCacheDisabledParams{
+					CacheDisabled: true,
+				})
+				return err
+			},
+			func() error {
+				_, err := chromedp.Navigate(url)(ctx, t)
+				return err
+			},
+			func() error {
+				_, err := chromedp.Sleep(settle)(ctx, t)
+				return err
+			},
+			func() error {
+				data, err := fullPageShot(ctx, t, w)
+				if err != nil {
+					return err
+				}
+				buf = data
+				return nil
+			},
+		)
+		return chromedp.Void{}, err
 	})
 	el := time.Since(start)
 	if err != nil {
@@ -272,33 +287,57 @@ func chromeShot(alloc context.Context, url string, w, h int, settle, timeout tim
 	return buf, float64(el.Microseconds()) / 1000.0, nil
 }
 
+// runSteps runs each step in order and stops at the first error, returning
+// it unchanged. It is the shared seam fullPageShot and chromeShot use so
+// their error-propagation can be unit-tested without a real browser.
+func runSteps(steps ...func() error) error {
+	for _, step := range steps {
+		if err := step(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // fullPageShot captures the entire page (beyond the viewport) at scale 1,
 // clamped to viewport width w so it matches webengine's output column.
 func fullPageShot(ctx context.Context, t *chromedp.Target, w int) ([]byte, error) {
-	metrics, err := cdp.Call(ctx, t, page.GetLayoutMetrics, cdp.Empty{})
-	if err != nil {
-		return nil, err
-	}
-	clipW := metrics.CSSContentSize.Width
-	if clipW > float64(w) {
-		clipW = float64(w)
-	}
-	beyondViewport := true
-	res, err := cdp.Call(ctx, t, page.CaptureScreenshot, page.CaptureScreenshotParams{
-		Format:                page.CaptureScreenshotFormatPng,
-		CaptureBeyondViewport: &beyondViewport,
-		Clip: &page.Viewport{
-			X:      0,
-			Y:      0,
-			Width:  clipW,
-			Height: metrics.CSSContentSize.Height,
-			Scale:  1,
+	var clipW, clipH float64
+	var data []byte
+	err := runSteps(
+		func() error {
+			metrics, err := cdp.Call(ctx, t, page.GetLayoutMetrics, cdp.Empty{})
+			if err != nil {
+				return err
+			}
+			clipW = metrics.CSSContentSize.Width
+			if clipW > float64(w) {
+				clipW = float64(w)
+			}
+			clipH = metrics.CSSContentSize.Height
+			return nil
 		},
-	})
-	if err != nil {
-		return nil, err
-	}
-	return res.Data, nil
+		func() error {
+			beyondViewport := true
+			res, err := cdp.Call(ctx, t, page.CaptureScreenshot, page.CaptureScreenshotParams{
+				Format:                page.CaptureScreenshotFormatPng,
+				CaptureBeyondViewport: &beyondViewport,
+				Clip: &page.Viewport{
+					X:      0,
+					Y:      0,
+					Width:  clipW,
+					Height: clipH,
+					Scale:  1,
+				},
+			})
+			if err != nil {
+				return err
+			}
+			data = res.Data
+			return nil
+		},
+	)
+	return data, err
 }
 
 func median(xs []float64) float64 {
