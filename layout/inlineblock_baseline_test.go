@@ -72,3 +72,37 @@ func TestInlineBlockBaseline(t *testing.T) {
 		assertF(t, "Ascent (bottom edge)", a, h)
 	})
 }
+
+// TestFirstLineBaselineSkipsEmptyEarlierChild covers firstLineBaseline's own
+// recursive-into-Children branch (the forward mirror of lastLineBaseline,
+// added for CSS 2.1 §17.5.3's table-cell baseline, layout/table.go): an
+// EARLIER in-flow child with no baseline of its own (no line box, no
+// children) must be skipped, not mistaken for "found" — it needs to keep
+// looking rather than stop and report a wrong (zero-value) baseline.
+func TestFirstLineBaselineSkipsEmptyEarlierChild(t *testing.T) {
+	box := layoutHTML(t, `<html><body style="margin:0;font-size:10px;line-height:2">`+
+		`<table><tr><td id="c"><div></div><div>text</div></td></tr></table>`+
+		`</body></html>`, 400)
+	td := findBoxByID(box, "c")
+	if td == nil {
+		t.Fatal("no td#c")
+	}
+	if len(td.Children) < 2 {
+		t.Fatalf("td#c has %d children, want 2 (two divs)", len(td.Children))
+	}
+	first, second := td.Children[0], td.Children[1]
+	if _, ok := firstLineBaseline(first); ok {
+		t.Fatal("empty first <div> unexpectedly has a baseline — test setup is wrong")
+	}
+	want, ok := firstLineBaseline(second)
+	if !ok {
+		t.Fatal("second <div> (with text) has no baseline — test setup is wrong")
+	}
+	got, ok := firstLineBaseline(td)
+	if !ok {
+		t.Fatal("firstLineBaseline(td) returned ok=false")
+	}
+	if got != want {
+		t.Errorf("firstLineBaseline(td) = %v, want %v (the second, non-empty div's own baseline — the first, empty div must be skipped, not mistaken for \"found\")", got, want)
+	}
+}
