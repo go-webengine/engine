@@ -524,8 +524,14 @@ func TestMediaMatchesSimpleCalc(t *testing.T) {
 	}
 	// An unterminated "calc(" (no matching close paren anywhere) must not
 	// panic or hang: evalMediaCalcs leaves the rest of the string untouched.
-	if !MediaMatches("(width<=calc(48rem - .02px", 1024) {
-		t.Error("an unterminated calc( should fall through to match optimistically")
+	// It now does NOT match: the query has an unbalanced parenthesis, so it is
+	// syntactically invalid, and Media Queries 4 §3 makes an invalid query
+	// false rather than true. This assertion used to require the opposite
+	// (optimistic match), which was the same "unknown/unparsed == true"
+	// default that made every mutually exclusive environment match at once;
+	// a real browser drops an invalid @media block for exactly this reason.
+	if MediaMatches("(width<=calc(48rem - .02px", 1024) {
+		t.Error("an unterminated calc( leaves an invalid query, which must not match")
 	}
 }
 
@@ -570,10 +576,19 @@ func TestMediaMatchesHoverAndPointer(t *testing.T) {
 	if !MediaMatches("(any-pointer:fine)", 1024) {
 		t.Error("(any-pointer:fine) SHOULD match")
 	}
-	// A genuinely unrelated/unknown feature still matches optimistically,
-	// unaffected by this — only hover/pointer get the stricter treatment.
-	if !MediaMatches("(color-gamut:p3)", 1024) {
-		t.Error("an unrelated unknown feature should still match optimistically")
+	// color-gamut:p3 does NOT match either, and the assertion used to require
+	// that it did ("an unrelated unknown feature should still match
+	// optimistically"). That was the old optimistic default: an unrecognised
+	// feature resolved to true, so this engine reported a wide-gamut p3 display
+	// it does not have — and, worse, reported landscape AND portrait, a
+	// two-segment foldable, and a standalone PWA at the same time. Media
+	// Queries 4 §3 makes the query false, and this engine's output is sRGB, so
+	// p3 is false for two independent reasons.
+	if MediaMatches("(color-gamut:p3)", 1024) {
+		t.Error("(color-gamut:p3) must not match: this engine's output is sRGB")
+	}
+	if !MediaMatches("(color-gamut:srgb)", 1024) {
+		t.Error("(color-gamut:srgb) should match")
 	}
 }
 

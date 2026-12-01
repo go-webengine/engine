@@ -588,7 +588,7 @@ func (e *Engine) renderCoreStaged(ctx context.Context, doc *Document, vpW, vpH i
 	// factor for real sites) and cascade at the render width (so @media width
 	// queries and external theme/layout rules resolve).
 	rp := &renderPass{}
-	rp.sheets = e.fetchExternalSheets(ctx, doc, float64(vpW))
+	rp.sheets = e.fetchExternalSheets(ctx, doc, float64(vpW), float64(vpH))
 	// The document's own typefaces, before anything is measured: a face
 	// registered after layout would be drawn at metrics the line was not
 	// built for. A rule whose file cannot be fetched or decoded simply
@@ -596,9 +596,9 @@ func (e *Engine) renderCoreStaged(ctx context.Context, doc *Document, vpW, vpH i
 	// own <style> elements count too: a self-contained document (a slide deck
 	// exported to render offline) declares its faces there, as data: URIs.
 	fontSheets := append(rp.sheets[:len(rp.sheets):len(rp.sheets)], css.InlineStyleText(doc.Root))
-	RegisterFontFaces(fonts, e.LoadFontFaces(ctx, doc, fontSheets, e.media(vpW)))
+	RegisterFontFaces(fonts, e.LoadFontFaces(ctx, doc, fontSheets, e.media(vpW, vpH)))
 	registerHostFaces(fonts, e.FontFaces)
-	rp.sm = e.cascade(doc.Root, vpW, rp.sheets, nil, fonts)
+	rp.sm = e.cascade(doc.Root, vpW, vpH, rp.sheets, nil, fonts)
 
 	// TEXT-FIRST progressive frame (progressive path ONLY): lay out and emit the
 	// fully-styled page BEFORE the slow, network-bound image fetch. Images reserve
@@ -886,10 +886,13 @@ const (
 // <link rel="stylesheet"> for doc, plus their leading @import chains, returning
 // the sheet texts in cascade order (imports before importer, links in document
 // order). Only http/https absolute URLs are fetched; failures degrade
-// gracefully (that sheet is skipped, the page still renders). vw is used to
-// drop media-query-excluded links (e.g. print-only).
-func (e *Engine) fetchExternalSheets(ctx context.Context, doc *Document, vw float64) []string {
-	return e.loadStylesheets(ctx, doc, css.Media{Width: vw})
+// gracefully (that sheet is skipped, the page still renders). vw and vh are
+// used to drop media-query-excluded links (e.g. print-only), and vh is what
+// makes height features and `orientation` answerable at all — without it a
+// `(orientation: portrait)` sheet is neither matched nor excluded, it is
+// unanswerable and every such query silently falls through.
+func (e *Engine) fetchExternalSheets(ctx context.Context, doc *Document, vw, vh float64) []string {
+	return e.loadStylesheets(ctx, doc, css.Media{Width: vw, Height: vh})
 }
 
 // loadStylesheets is fetchExternalSheets against a css.Media: under print,
