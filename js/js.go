@@ -222,6 +222,9 @@ type binder struct {
 	// mutationObservers holds every live `new MutationObserver(cb)` with an
 	// active observe() call — see mutationobserver.go.
 	mutationObservers []*mutationObserverReg
+	// resizeObservers holds every live `new ResizeObserver(cb)` with at least
+	// one observed target — see resizeobserver.go.
+	resizeObservers []*resizeObserverReg
 	deadman           time.Time
 	// timeOrigin is the real wall-clock instant this binder's own global
 	// was created (the main render's own Begin, or a Worker's own
