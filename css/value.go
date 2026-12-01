@@ -696,6 +696,26 @@ func (l Length) Resolve(containing float64) float64 {
 	return l.Px
 }
 
+// Negative reports whether l is a negative length or percentage — true for
+// `-1px` and `-1%` alike, false for `auto` and for zero. Unlike margin (CSS
+// Box 3 §4: "Negative values for margin properties are allowed"), padding's
+// own grammar is `<length-percentage [0,∞]>`: a negative padding value is
+// invalid per CSS Values 4 §3.2's range-restricted syntax, so the whole
+// declaration must be dropped rather than silently shrinking the content box
+// (confirmed live: `padding-left:-20px` previously passed straight through
+// unclamped, over-subtracting from the box's own border-box width — nothing
+// in this engine's layout path clamps a negative padding the way clampWidth
+// clamps a negative resolved width/height back to 0).
+func (l Length) Negative() bool {
+	if l.Auto {
+		return false
+	}
+	if l.IsPercent {
+		return l.Percent < 0
+	}
+	return l.Px < 0
+}
+
 // Style is the fully-computed style of an element, after cascade + inheritance.
 type Style struct {
 	Display    Display

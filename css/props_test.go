@@ -992,3 +992,84 @@ func TestWidthSizingKeywords(t *testing.T) {
 		}
 	}
 }
+
+// TestPaddingNegativeValueRejected: padding's grammar is range-restricted to
+// [0,∞] (CSS Values 4 §3.2), unlike margin's (CSS Box 3 §4 explicitly allows
+// negative margins). A negative padding — length or percentage, longhand or
+// shorthand — must leave the property at its prior/initial value rather than
+// being silently applied, which previously shrank the content box (negative
+// padding passed straight through parseLength uncontested: nothing in the
+// parser or in layout's resolveWidths/usedHeight clamped it the way a
+// negative resolved WIDTH/HEIGHT already is — see TestWidthBoundBorderBoxNegative
+// and usedHeight's own `if h < 0 { h = 0 }`).
+func TestPaddingNegativeValueRejected(t *testing.T) {
+	for _, prop := range []string{"padding-top", "padding-right", "padding-bottom", "padding-left",
+		"padding-block-start", "padding-block-end", "padding-inline-start", "padding-inline-end"} {
+		s := newStyle()
+		applyOn(s, prop, "-5px", 16)
+		if s.Padding != (Edges{}) || s.PaddingPct.Any() {
+			t.Errorf("%s:-5px -> Padding=%v PaddingPct=%v, want no change (rejected)", prop, s.Padding, s.PaddingPct)
+		}
+		applyOn(s, prop, "-5%", 16)
+		if s.Padding != (Edges{}) || s.PaddingPct.Any() {
+			t.Errorf("%s:-5%% -> Padding=%v PaddingPct=%v, want no change (rejected)", prop, s.Padding, s.PaddingPct)
+		}
+	}
+}
+
+// TestPaddingShorthandNegativeValueDropsWholeDeclaration: CSS error handling
+// invalidates a shorthand as a whole when any one of its component values
+// fails its own grammar — a single negative side must not leave the OTHER,
+// valid sides applied either.
+func TestPaddingShorthandNegativeValueDropsWholeDeclaration(t *testing.T) {
+	s := newStyle()
+	applyOn(s, "padding", "4px -5px 6px 7px", 16)
+	if s.Padding != (Edges{}) {
+		t.Errorf("padding:4px -5px 6px 7px -> Padding=%v, want no change (whole shorthand dropped)", s.Padding)
+	}
+	applyOn(s, "padding", "-1px", 16)
+	if s.Padding != (Edges{}) {
+		t.Errorf("padding:-1px -> Padding=%v, want no change (rejected)", s.Padding)
+	}
+	applyOn(s, "padding-block", "-1px 2px", 16)
+	if s.Padding != (Edges{}) {
+		t.Errorf("padding-block:-1px 2px -> Padding=%v, want no change (rejected)", s.Padding)
+	}
+	applyOn(s, "padding-inline", "2px -1px", 16)
+	if s.Padding != (Edges{}) {
+		t.Errorf("padding-inline:2px -1px -> Padding=%v, want no change (rejected)", s.Padding)
+	}
+	// A valid value afterwards still applies normally.
+	applyOn(s, "padding", "4px 5px 6px 7px", 16)
+	if s.Padding != (Edges{Top: 4, Right: 5, Bottom: 6, Left: 7}) {
+		t.Errorf("padding:4px 5px 6px 7px -> Padding=%v, want {4 5 6 7}", s.Padding)
+	}
+}
+
+// TestMarginNegativeValueStillAccepted guards the OTHER side of this
+// boundary: margin, unlike padding, explicitly allows negative lengths (CSS
+// Box 3 §4) — this is the property this round's bug report was about
+// ("negative margins are ignored outright"), confirmed still working at HEAD
+// across the longhand, the shorthand and the logical properties alike.
+func TestMarginNegativeValueStillAccepted(t *testing.T) {
+	s := newStyle()
+	applyOn(s, "margin-left", "-20px", 16)
+	if s.Margin.Left != -20 {
+		t.Errorf("margin-left:-20px -> Margin.Left=%v, want -20", s.Margin.Left)
+	}
+	s = newStyle()
+	applyOn(s, "margin-top", "-20px", 16)
+	if s.Margin.Top != -20 {
+		t.Errorf("margin-top:-20px -> Margin.Top=%v, want -20", s.Margin.Top)
+	}
+	s = newStyle()
+	applyOn(s, "margin", "-5px -10px -15px -20px", 16)
+	if s.Margin != (Edges{Top: -5, Right: -10, Bottom: -15, Left: -20}) {
+		t.Errorf("margin:-5px -10px -15px -20px -> Margin=%v, want {-5 -10 -15 -20}", s.Margin)
+	}
+	s = newStyle()
+	applyOn(s, "margin-inline-start", "-52px", 16)
+	if s.Margin.Left != -52 {
+		t.Errorf("margin-inline-start:-52px -> Margin.Left=%v, want -52", s.Margin.Left)
+	}
+}
