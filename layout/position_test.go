@@ -441,6 +441,146 @@ func TestAbsoluteChildOfGridContainerIsNotAGridItem(t *testing.T) {
 	assertF(t, "abs.Y", abs.Y, 8)
 }
 
+// TestAbsolutePseudoElementIsPlacedNotDropped pins that an absolutely
+// positioned ::before/::after pseudo-element IS laid out and placed, like any
+// other absolute box — go-slides (engine#?, triaging their v0.17.0 report)
+// described this as "position: absolute pseudo-elements are not drawn at all
+// (not mispositioned — simply absent from the render)". At HEAD this already
+// works: appendElementInline/contents() both check cs.Position.OutOfFlow()
+// BEFORE any display-specific branching (the pseudo's synthetic node, built
+// by pseudoElementNode, carries a real *css.Style via l.sm), so it is queued
+// into l.outOfFlow and placed by placeAbsolute exactly like a real element's
+// absolute box would be. This test is a regression guard for that, not a fix.
+func TestAbsolutePseudoElementIsPlacedNotDropped(t *testing.T) {
+	src := `<html><head><style>` +
+		`.host{position:relative;width:200px;height:200px}` +
+		`.host::before{content:"X";position:absolute;left:10px;top:10px;width:20px;height:20px}` +
+		`</style></head><body style="margin:0;padding:0"><div class="host"></div></body></html>`
+	root := layoutHTML(t, src, 400)
+	pseudo := findBox(root, "#pseudo")
+	if pseudo == nil {
+		t.Fatal("absolutely positioned ::before pseudo-element produced no box at all")
+	}
+	assertF(t, "pseudo.X", pseudo.X, 10)
+	assertF(t, "pseudo.Y", pseudo.Y, 10)
+	if pseudo.Position != css.PositionAbsolute {
+		t.Errorf("pseudo.Position = %v, want PositionAbsolute", pseudo.Position)
+	}
+}
+
+// TestRelativeOffsetAppliesToReplacedInlineElement is the real defect: an
+// <img> kept at its default `display:inline` (unlike
+// audition-meso-ipparis/theme/audition.css line 41's `header strong`, which
+// is `display:block` and so gets its own *Box) is laid out as a bare
+// InlineItem (contents()'s isReplacedTag branch when display is NOT
+// block-level; paint.go's own doc comment: "every <img> — block or inline —
+// is represented as an InlineItem, never a layout.Box" for the inline case).
+// placeLine computed it.X/it.Y purely from line-box flow geometry and never
+// consulted Style.Position at all, so `position:relative;top`/`left` on an
+// inline <img> was silently ignored — this is what applyLineItemRelative
+// (position.go) now fixes.
+func TestRelativeOffsetAppliesToReplacedInlineElement(t *testing.T) {
+	src := `<html><body style="margin:0;padding:0">` +
+		`<img id="i" src="x.png" width="20" height="20" style="position:relative;top:14px;left:3px">` +
+		`</body></html>`
+	root := layoutHTML(t, src, 400)
+	it := findItemByID(root, "i")
+	if it == nil {
+		t.Fatal("no InlineItem found for the <img>")
+	}
+	assertF(t, "img item.X", it.X, 3)
+	assertF(t, "img item.Y", it.Y, 14)
+}
+
+// TestRelativeOffsetAppliesToInlineBlockElement generalizes the same fix to a
+// plain (non-pseudo) display:inline-block element: its NestedBox (see
+// InlineItem.NestedBox) is reachable only through the InlineItem, never
+// through box.Children, so applyRelative's old box.Children-only walk never
+// found it either.
+func TestRelativeOffsetAppliesToInlineBlockElement(t *testing.T) {
+	src := `<html><body style="margin:0;padding:0">` +
+		`text<span id="s" style="display:inline-block;position:relative;left:50px;width:20px;height:20px"></span>` +
+		`</body></html>`
+	root := layoutHTML(t, src, 400)
+	it := findItemByID(root, "s")
+	if it == nil || it.NestedBox == nil {
+		t.Fatal("no NestedBox InlineItem found for the inline-block <span>")
+	}
+	// "text" is 4 glyphs * 10px (fakeMeasurer) = 40px static X; shifted by left:50.
+	assertF(t, "span item.X", it.X, 90)
+	if it.NestedBox.X != it.X {
+		t.Errorf("NestedBox.X = %v, want it kept in sync with item.X = %v", it.NestedBox.X, it.X)
+	}
+}
+
+// TestRelativeOffsetAppliesToInlineBlockPseudoElement is the other half of
+// the real defect report: audition-meso-ipparis/theme/audition.css line 84's
+// `::before{display:block;position:relative;left:-52px}` arrow is their
+// documented WORKAROUND for exactly this — go-slides reported that `left` on
+// an inline-block pseudo-element is ignored (they had to switch display to
+// block to get it to apply). A ::before/::after synthetic node (pseudoElementNode)
+// generates an InlineItem the identical way any other inline-block element
+// does (layoutNestedInlineBlock), so it was subject to the exact same
+// bug as TestRelativeOffsetAppliesToInlineBlockElement — confirmed here with
+// its own fixture so a fix scoped to "elements" but not "generated content"
+// would still be caught.
+func TestRelativeOffsetAppliesToInlineBlockPseudoElement(t *testing.T) {
+	src := `<html><head><style>` +
+		`.host::before{content:"X";display:inline-block;position:relative;left:50px;width:20px;height:20px}` +
+		`</style></head><body style="margin:0;padding:0">` +
+		`<div class="host">text</div></body></html>`
+	root := layoutHTML(t, src, 400)
+	items := firstLineItems(root)
+	var pseudo *InlineItem
+	for _, it := range items {
+		if it.NestedBox != nil {
+			pseudo = it
+			break
+		}
+	}
+	if pseudo == nil {
+		t.Fatal("no NestedBox InlineItem found for the ::before pseudo-element")
+	}
+	assertF(t, "pseudo item.X", pseudo.X, 50)
+	if pseudo.NestedBox.X != pseudo.X {
+		t.Errorf("NestedBox.X = %v, want it kept in sync with item.X = %v", pseudo.NestedBox.X, pseudo.X)
+	}
+}
+
+// TestApplyLineItemRelativeSkipsPlainTextItem is the function's own Scope
+// note, pinned: a plain (non-atomic) inline item's InlineItem — Image,
+// FormControl and NestedBox all nil, as for an ordinary text run — is not
+// shifted here even when its Style is position:relative with a real offset,
+// because it is not an atomic in-flow box (see applyLineItemRelative's doc
+// comment for why that CSS case is deliberately out of scope). Called
+// directly: a text run's own InlineItem is never reachable by id through
+// layoutHTML/findItemByID, so this is the only way to construct one with a
+// position:relative Style and check it is left alone. Asserted first (ahead
+// of TestApplyLineItemRelativeNilStyleIsNoop in this file) so dropping the
+// guard this pins reads as its own assertion failure in `go test`'s plain
+// output, not only as the later test's nil-Style panic swallowing it.
+func TestApplyLineItemRelativeSkipsPlainTextItem(t *testing.T) {
+	st := &css.Style{Position: css.PositionRelative, Left: css.Length{Px: 50}}
+	it := &InlineItem{Text: "hi", Style: st, X: 12, Y: 3}
+	applyLineItemRelative(it, 400, 300)
+	assertF(t, "it.X", it.X, 12)
+	assertF(t, "it.Y", it.Y, 3)
+}
+
+// TestApplyLineItemRelativeNilStyleIsNoop guards applyLineItemRelative's own
+// nil-Style check directly: an InlineItem can carry one (see InlineItem.Style's
+// doc comment), and the very next statement after that check reads
+// it.Style.Position, so skipping the check would panic rather than silently
+// misbehave — but only on a path no full-layout fixture happens to exercise,
+// since every element layoutHTML ever produces carries a real Style. Called
+// directly, bypassing layout, to reach that path at all.
+func TestApplyLineItemRelativeNilStyleIsNoop(t *testing.T) {
+	it := &InlineItem{Image: &dom.Node{}, X: 7, Y: 9}
+	applyLineItemRelative(it, 400, 300) // must not panic on nil Style
+	assertF(t, "it.X", it.X, 7)
+	assertF(t, "it.Y", it.Y, 9)
+}
+
 // layoutHTMLHeight is like layoutHTML but also returns the reported page height.
 func layoutHTMLHeight(t *testing.T, src string, vpW float64) (*Box, float64) {
 	t.Helper()

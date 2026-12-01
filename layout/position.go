@@ -108,9 +108,7 @@ func indexBoxes(box *Box, nb map[*dom.Node]*Box) {
 // offsets. Children are visited with this box's content box as their
 // containing block.
 func applyRelative(box *Box, cbW, cbH float64) {
-	for _, ch := range box.Children {
-		applyRelative(ch, box.ContentW, box.ContentH)
-	}
+	applyRelativeChildren(box)
 	// A relative/sticky box always carries a non-nil Style (place set both), so
 	// relativeOffset can read its offsets safely.
 	if p := box.Position; p == css.PositionRelative || p == css.PositionSticky {
@@ -118,6 +116,76 @@ func applyRelative(box *Box, cbW, cbH float64) {
 		translateBox(box, dx, dy)
 	}
 	applyTransformTranslate(box)
+}
+
+// applyRelativeChildren resolves relative/sticky offsets for everything
+// INSIDE box — its block-level Children (each via a full applyRelative call,
+// including that child's own offset) and the atomic inline-level items
+// directly in its Lines (an <img>/form control, or an inline-block/
+// inline-flex NestedBox — see applyLineItemRelative) — WITHOUT touching
+// box's own offset, which the caller (applyRelative, or placeAbsolute for an
+// out-of-flow box's isolated subtree) applies separately.
+//
+// Split out of applyRelative so a NestedBox's descendants are resolved
+// exactly like any other box's, while the NestedBox's OWN offset is instead
+// applied by applyLineItemRelative: a second, nested call into applyRelative
+// itself for that same box would re-shift it a second time and desync
+// it.X/it.Y from NestedBox.X/Y (see InlineItem.NestedBox's own doc comment
+// on that invariant, and translateBox's identical reasoning for why a moved
+// NestedBox must be kept in step with the InlineItem that references it).
+func applyRelativeChildren(box *Box) {
+	for _, ch := range box.Children {
+		applyRelative(ch, box.ContentW, box.ContentH)
+	}
+	for _, line := range box.Lines {
+		for _, it := range line.Items {
+			if it.NestedBox != nil {
+				applyRelativeChildren(it.NestedBox)
+			}
+			applyLineItemRelative(it, box.ContentW, box.ContentH)
+		}
+	}
+}
+
+// applyLineItemRelative applies an ATOMIC inline-level item's own
+// position:relative/sticky offset (CSS Position 3 §2 "the box is laid out as
+// for static, then offset from the resulting position"): an <img>/form
+// control (Image/FormControl set — opaque content with no box of its own) or
+// an inline-block/inline-flex NestedBox is an in-flow box exactly like a
+// block-level one, but placeLine's flow placement (it.X/it.Y) never reads
+// position at all, and a NestedBox is reachable only through this
+// InlineItem, never through box.Children (see InlineItem.NestedBox's own
+// doc comment) — so nothing applied this shift before. it.X/it.Y are the
+// authoritative position (the same convention translateBox already keeps for
+// a moving ancestor); NestedBox, when present, is shifted the identical
+// amount to stay in sync with it.
+//
+// Scope: a plain (non-atomic) inline element's own in-flow text is NOT
+// shifted here even when ITS style is position:relative — such an element
+// contributes no InlineItem of its own (its descendant words/fragments carry
+// THEIR own style, which may differ), and CSS's rule for it ("every fragment
+// across every line shifts by the SAME offset") is a case this engine's
+// per-line decor-fragment model does not yet resolve; that is a separate,
+// not-yet-scoped change.
+func applyLineItemRelative(it *InlineItem, cbW, cbH float64) {
+	if it.Style == nil || (it.Image == nil && it.FormControl == nil && it.NestedBox == nil) {
+		return
+	}
+	switch it.Style.Position {
+	case css.PositionRelative, css.PositionSticky:
+	default:
+		return
+	}
+	// No dx==0&&dy==0 fast-path guard here: translateBox (floats.go) already
+	// carries that identical guard as its own first statement, and adding a
+	// literal 0 to it.X/it.Y is an exact no-op in IEEE 754 either way, so a
+	// second one here would be pure duplication with nothing to show for it.
+	dx, dy := relativeOffset(it.Style, cbW, cbH)
+	it.X += dx
+	it.Y += dy
+	if it.NestedBox != nil {
+		translateBox(it.NestedBox, dx, dy)
+	}
 }
 
 // applyTransformTranslate shifts box by its own `transform: translate(...)`
