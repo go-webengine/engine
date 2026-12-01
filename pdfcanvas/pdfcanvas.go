@@ -19,7 +19,9 @@
 package pdfcanvas
 
 import (
+	"bytes"
 	"image"
+	"image/jpeg"
 
 	"github.com/go-opentype/opentype"
 	"github.com/go-pdfkit/pdfkit"
@@ -213,14 +215,84 @@ func (c *Canvas) Shade(s paint.Shading) {
 	})
 }
 
+// jpegPhotoPixels is the pixel count above which an opaque image is
+// re-encoded as JPEG (see jpegPhoto) instead of embedded through pdfkit's
+// default path. Below it (icons, small logos, UI glyphs rendered to a
+// bitmap) the lossless path stays: a small image is cheap either way, and
+// JPEG's block artifacts are visible on the sharp edges those tend to have.
+// 200x200 clears ordinary UI art while catching a slide's photographic
+// background or a full-bleed <img>.
+const jpegPhotoPixels = 200 * 200
+
+// jpegQuality is the encoding quality jpegPhoto uses. 90 is visually
+// transparent for a photograph at presentation viewing size while still
+// recovering most of a JPEG's usual 10-20x advantage over raw samples.
+const jpegQuality = 90
+
 // Image implements paint.Canvas. Pixel-identical images are embedded once per
 // document (pdfkit content-addresses them).
+//
+// A large opaque image is re-encoded as JPEG and embedded with /DCTDecode
+// (jpegPhoto), matching what a browser's print-to-PDF already does for a
+// photograph. Without this, every raster image — a CSS background-image, an
+// <img>, a Marp ![bg] background once it reaches this canvas; they all call
+// this same method — takes pdfkit's default path: raw decoded RGB samples
+// under /FlateDecode, which recovers only zlib's ~2-3x on photographic
+// noise, where the source's own JPEG compression typically got 10-20x. The
+// decoded image (go-gfx/gfx's raster.Image, converted to an NRGBA by the
+// time it is drawn) carries no record of its original encoding, so the
+// source bytes cannot be reused; re-encoding is the available fix. An image
+// with any transparency keeps the default, lossless path: pdfkit's
+// DrawJPEG has no soft mask, so the alpha would be lost.
 func (c *Canvas) Image(img image.Image, dst paint.Rect) {
 	if img == nil || dst.W <= 0 || dst.H <= 0 || img.Bounds().Empty() {
 		return
 	}
 	c.begin()
-	c.p.DrawImage(img, pdfkit.Rect{X: c.x(dst.X), Y: c.y(dst.Y + dst.H), Width: dst.W * c.s, Height: dst.H * c.s})
+	r := pdfkit.Rect{X: c.x(dst.X), Y: c.y(dst.Y + dst.H), Width: dst.W * c.s, Height: dst.H * c.s}
+	if b := img.Bounds(); b.Dx()*b.Dy() >= jpegPhotoPixels {
+		if data, ok := jpegPhoto(img); ok {
+			if err := c.p.DrawJPEG(data, r); err == nil {
+				return
+			}
+			// An encode pdfkit's JPEG reader rejects (e.g. a component count
+			// it does not recognise) falls back to the lossless path below
+			// rather than losing the image.
+		}
+	}
+	c.p.DrawImage(img, r)
+}
+
+// jpegPhoto re-encodes img as a JPEG at jpegQuality if it is fully opaque,
+// reporting ok=false (nothing encoded) when it has any transparency.
+func jpegPhoto(img image.Image) (data []byte, ok bool) {
+	if !isOpaque(img) {
+		return nil, false
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: jpegQuality}); err != nil {
+		return nil, false
+	}
+	return buf.Bytes(), true
+}
+
+// isOpaque reports whether every pixel of img is fully opaque. Standard
+// library image types (NRGBA, RGBA, YCbCr, Gray, ...) answer this in one
+// pass over their own packed bytes via Opaque(); anything else falls back
+// to scanning At().
+func isOpaque(img image.Image) bool {
+	if o, ok := img.(interface{ Opaque() bool }); ok {
+		return o.Opaque()
+	}
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if _, _, _, a := img.At(x, y).RGBA(); a != 0xffff {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // Glyphs implements paint.Canvas: the run's font, subset-embedded with a
