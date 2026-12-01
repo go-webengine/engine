@@ -98,3 +98,30 @@ func lastLineBaseline(b *Box) (float64, bool) {
 	}
 	return 0, false
 }
+
+// firstLineBaseline finds the baseline of the FIRST in-flow line box in b,
+// looking into its first in-flow children (a block holding blocks), in b's
+// own coordinates — the mirror image of lastLineBaseline, used for CSS 2.1
+// §17.5.3's table-cell baseline: "The baseline of a cell is the baseline of
+// the first in-flow line box in the cell, or the first in-flow table-row in
+// the cell, whichever comes first." (layout/table.go's cellBaselineOffset).
+func firstLineBaseline(b *Box) (float64, bool) {
+	for i := 0; i < len(b.Lines); i++ {
+		// Same placeLine convention lastLineBaseline relies on: a line box
+		// holds no BlockBreak sentinel, so a non-empty line's first item is
+		// real in-flow content.
+		if items := b.Lines[i].Items; len(items) > 0 {
+			it := items[0]
+			return it.Y + it.Ascent - it.BaselineShift, true
+		}
+	}
+	for _, c := range b.Children {
+		if c.Float != css.FloatNone || c.Position == css.PositionAbsolute || c.Position == css.PositionFixed {
+			continue
+		}
+		if y, ok := firstLineBaseline(c); ok {
+			return y, true
+		}
+	}
+	return 0, false
+}

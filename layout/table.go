@@ -264,6 +264,25 @@ type rowspanDeficit struct {
 	naturalH float64
 }
 
+// cellBaselineOffset is a table cell's own vertical-align:baseline offset
+// (CSS 2.1 §17.5.3): the distance from the top of the cell box (cbox's own
+// origin, cbox.Y — a Box's X/Y/W/H describe its BORDER box, see box.go) down
+// to the cell's baseline, which is "the baseline of the first in-flow line
+// box in the cell ... If there is no such line box ..., the baseline is the
+// bottom of content edge of the cell box." firstLineBaseline (inlineblock.go)
+// already computes exactly this "distance from a box's own top to a
+// first/last in-flow line box's baseline" for the inline-block baseline (PR
+// #308); reused here rather than reimplemented, mirrored to look at the
+// FIRST line box instead of the last. The offset returned is relative (cbox's
+// own coordinate frame), so it stays correct whether read before or after
+// cbox is later translated into its final row/column position.
+func cellBaselineOffset(cbox *Box) float64 {
+	if y, ok := firstLineBaseline(cbox); ok {
+		return y - cbox.Y
+	}
+	return cbox.ContentY + cbox.ContentH - cbox.Y
+}
+
 // tableRows places the rows of a table whose column widths are colW at colX,
 // in two passes. Pass 1 computes every row's own height (tallest ordinary,
 // rowSpan==1 cell, or the row's own CSS height) while deferring any
@@ -283,10 +302,25 @@ type rowspanDeficit struct {
 func (l *layouter) tableRows(box *Box, rows []tableRow, cx, cw, top, hs, vs float64, colW, colX []float64) float64 {
 	rowH := make([]float64, len(rows))
 	cellBoxes := make([][]*Box, len(rows))
+	// cellBaseOff/cellIsBaseline/rowBaseline carry each row's own CSS 2.1
+	// §17.5.3 baseline computation from this first pass into the
+	// positioning loop below: cellIsBaseline[i][j] is only true for a cell
+	// whose resolved 'vertical-align' is literally 'baseline' (cellStyle's
+	// own UA default already resolves a plain <td> to VAlignMiddle, so this
+	// never fires for ordinary untouched markup — see css/presentational_test.go).
+	// rowBaseline[i] stays 0 for a row with no baseline-aligned cells, which
+	// is indistinguishable from "every offset happened to be 0", but
+	// cellIsBaseline gates every read of it, so that never matters.
+	cellBaseOff := make([][]float64, len(rows))
+	cellIsBaseline := make([][]bool, len(rows))
+	rowBaseline := make([]float64, len(rows))
 	var deficits []rowspanDeficit
 	for i, r := range rows {
 		boxes := make([]*Box, len(r.cells))
-		var h float64
+		rawH := make([]float64, len(r.cells))
+		baseOff := make([]float64, len(r.cells))
+		isBaseline := make([]bool, len(r.cells))
+		var rb float64
 		for j, cell := range r.cells {
 			cs := l.cellStyle(cell)
 			bw := cs.Border.Widths()
@@ -303,16 +337,43 @@ func (l *layouter) tableRows(box *Box, rows []tableRow, cx, cw, top, hs, vs floa
 			contentW := spanW - hEdges - cs.Margin.Left - cs.Margin.Right
 			cbox := l.layoutIsolated(cell, cs, contentW)
 			boxes[j] = cbox
-			cellH := cbox.H + cs.Margin.Top + cs.Margin.Bottom
+			rawH[j] = cbox.H + cs.Margin.Top + cs.Margin.Bottom
+			if cs.VerticalAlign == css.VAlignBaseline {
+				isBaseline[j] = true
+				off := cellBaselineOffset(cbox)
+				baseOff[j] = off
+				if off > rb {
+					rb = off
+				}
+			}
+		}
+		// The row's own baseline (rb, the MAX offset among its
+		// baseline-aligned cells — CSS 2.1 §17.5.3) has to be known before
+		// any ONE of those cells' required height can be measured: a cell
+		// whose own offset is smaller than rb will be pushed down later (the
+		// positioning loop below) by rb-baseOff[j], which can demand MORE
+		// room below its content than its bare rawH already accounts for.
+		// This is why baseline needs its own second pass over the row's
+		// cells, unlike top/middle/bottom (PR #248), which size independently
+		// per cell with no row-wide dependency between them.
+		var h float64
+		for j := range r.cells {
+			eff := rawH[j]
+			if isBaseline[j] {
+				eff += rb - baseOff[j]
+			}
 			if r.rowSpan[j] > 1 {
-				deficits = append(deficits, rowspanDeficit{rowIdx: i, span: r.rowSpan[j], naturalH: cellH})
+				deficits = append(deficits, rowspanDeficit{rowIdx: i, span: r.rowSpan[j], naturalH: eff})
 				continue
 			}
-			if cellH > h {
-				h = cellH
+			if eff > h {
+				h = eff
 			}
 		}
 		cellBoxes[i] = boxes
+		cellBaseOff[i] = baseOff
+		cellIsBaseline[i] = isBaseline
+		rowBaseline[i] = rb
 		// A row's own CSS height is a minimum (CSS 2.1 §17.5.3), not just its
 		// cells' content. Confirmed live: news.ycombinator.com's spacer rows are
 		// `<tr class="spacer" style="height:5px">`, which laid out at 0px.
@@ -363,19 +424,28 @@ func (l *layouter) tableRows(box *Box, rows []tableRow, cx, cw, top, hs, vs floa
 			}
 			naturalH := cbox.H
 			translateBox(cbox, (colX[r.colStart[j]]+cs.Margin.Left)-cbox.X, (rowY[i]+cs.Margin.Top)-cbox.Y)
-			// vertical-align:middle/bottom shifts the cell's own CONTENT down
-			// within its slot — the box's own outer rect (its
+			// vertical-align:middle/bottom/baseline shifts the cell's own
+			// CONTENT down within its slot — the box's own outer rect (its
 			// background/border, painted from cbox.X/Y/W/H directly) still
 			// spans the FULL slot height regardless, matching a real
 			// browser's own table box model, where vertical-align never
 			// affects a cell's own background fill, only where its content
-			// sits inside it. Only top/middle/bottom move anything; every
-			// other keyword (baseline and its own row-wide first-line
-			// alignment, text-top/text-bottom/sub/super) has no confirmed
-			// real trigger on a table cell and keeps the pre-existing
-			// top-aligned behaviour, same as this field's own general
-			// doc comment already discloses for non-table contexts.
-			if slack := slotH - cs.Margin.Top - cs.Margin.Bottom - naturalH; slack > 0 {
+			// sits inside it. text-top/text-bottom/sub/super still have no
+			// confirmed real trigger on a table cell and keep the
+			// pre-existing top-aligned behaviour, same as this field's own
+			// general doc comment already discloses for non-table contexts.
+			if cellIsBaseline[i][j] {
+				// CSS 2.1 §17.5.3's row-wide pass (computed above, before
+				// this row's height was even decided): push this cell's
+				// content down so its OWN baseline lands on the row's
+				// baseline. rowBaseline is always >= this cell's own offset
+				// (it's the max over the row), so offset is never negative.
+				if offset := rowBaseline[i] - cellBaseOff[i][j]; offset > 0 {
+					translateBox(cbox, 0, offset)
+					cbox.Y -= offset
+					cbox.ContentY -= offset
+				}
+			} else if slack := slotH - cs.Margin.Top - cs.Margin.Bottom - naturalH; slack > 0 {
 				var offset float64
 				switch cs.VerticalAlign {
 				case css.VAlignMiddle:
