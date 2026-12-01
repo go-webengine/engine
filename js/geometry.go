@@ -5,6 +5,7 @@ package js
 
 import (
 	"math"
+	"strings"
 
 	"github.com/dop251/goja"
 
@@ -122,12 +123,29 @@ type computedStyleObj struct {
 	n *dom.Node
 }
 
+// propertyName maps a CSSOM property name to the spelling the DOM and the
+// cascade store it under.
+//
+// Custom properties (`--name`) are a namespace of their own: their names are
+// CASE-SENSITIVE (CSS Custom Properties 1 §3), so they pass through verbatim.
+// Running one through camelToKebab — the camelCase→hyphenated alias rewrite the
+// CSSOM defines for ordinary properties — would turn `--MyToken` into
+// `---my-token` and make every design token whose name has a capital letter
+// silently unreadable. Ordinary names keep the alias behaviour.
+func propertyName(name string) string {
+	if strings.HasPrefix(name, "--") {
+		return name
+	}
+	return camelToKebab(name)
+}
+
 func (c *computedStyleObj) prop(name string) string {
+	prop := propertyName(name)
 	if c.b.metrics == nil {
-		return styleProp(c.n, camelToKebab(name))
+		return styleProp(c.n, prop)
 	}
 	c.b.refreshLayout()
-	if v, ok := c.b.metrics.Computed(c.n, camelToKebab(name)); ok {
+	if v, ok := c.b.metrics.Computed(c.n, prop); ok {
 		return v
 	}
 	return ""
