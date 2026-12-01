@@ -82,8 +82,8 @@ jobs:
       - name: govulncheck, judged by vulngate
         run: |
           set -eu
-          go install golang.org/x/vuln/cmd/govulncheck@latest
-          go install github.com/go-fleettools/fleettools/cmd/vulngate@latest
+          go -C "${{ github.workspace }}/tools/vulngate" install golang.org/x/vuln/cmd/govulncheck
+          go -C "${{ github.workspace }}/tools/vulngate" install github.com/go-fleettools/fleettools/cmd/vulngate
           BIN="$(go env GOPATH)/bin"
           "$BIN/govulncheck" -format json ./... > /tmp/vuln.json || true
           test -s /tmp/vuln.json || { echo "::error::govulncheck wrote nothing at all"; exit 1; }
