@@ -15,12 +15,39 @@ import "strings"
 // (normal when the value omits them); font-variant and font-width are accepted
 // and dropped, the engine having no model for them. The font-size and the
 // font-family list are required: a value without both is invalid and expands
-// to nothing, as does a system-font keyword (caption, menu, …), a CSS-wide
-// keyword and anything holding var(), whose value is only known at cascade time.
+// to nothing, as does a system-font keyword (caption, menu, …) and anything
+// holding var(), whose value is only known at cascade time.
+//
+// A CSS-wide keyword (inherit/initial/unset/revert/revert-layer) is NOT such a
+// value: it expands to that keyword on every longhand the shorthand covers, per
+// CSS Cascade 3 §7.4 — see the block below.
 func expandFont(val string, important bool) []Declaration {
-	lv := strings.ToLower(val)
+	lv := strings.TrimSpace(strings.ToLower(val))
 	if strings.Contains(lv, "var(") {
 		return nil
+	}
+	// A CSS-wide keyword is a valid `font` value and means "apply this keyword to
+	// every longhand the shorthand covers" (CSS Cascade 3 §7.4: a shorthand
+	// carrying a CSS-wide keyword sets all of its longhands to it). It must be
+	// expanded into per-longhand declarations rather than dropped, because each
+	// longhand resolves the keyword differently — `inherit` copies the parent's
+	// computed value, `initial` resets, `unset` picks inherit-vs-initial by the
+	// longhand's own inheriting-ness.
+	//
+	// Dropping it was a real, visible defect on the official DSH frontend
+	// (task-216): `<kbd>` gets the UA default `font-family: monospace` (css/ua.go),
+	// and every author rule that wants the interface font back writes exactly
+	// `font: inherit` (the shortcut chip's own `._key_{…;font:inherit}`). The
+	// whole declaration expanded to nothing, so the keys rendered in the
+	// monospace fallback — measured 28.80px for "Ctrl" against the official
+	// 18.58px, i.e. +10px on every single key cap, enough to shift the entire
+	// Ctrl+Alt+N chip 13px left and widen it by the same amount.
+	if isCSSWideKeyword(lv) {
+		out := make([]Declaration, 0, 5)
+		for _, prop := range []string{"font-style", "font-weight", "font-size", "line-height", "font-family"} {
+			out = append(out, Declaration{Property: prop, Value: lv, Important: important})
+		}
+		return out
 	}
 	toks := splitTopLevel(val)
 	style, weight := "normal", "normal"
@@ -96,4 +123,15 @@ func fontWidthKeyword(t string) bool {
 func isFontWeightNumber(t string) bool {
 	n, ok := atoiPositive(t)
 	return ok && n >= 1 && n <= 1000
+}
+
+// isCSSWideKeyword reports whether v is one of CSS's five CSS-wide keywords
+// (CSS Cascade 3 §7.3), which any property — and any shorthand, applying it to
+// every longhand it covers — accepts as a whole value.
+func isCSSWideKeyword(v string) bool {
+	switch strings.TrimSpace(strings.ToLower(v)) {
+	case "inherit", "initial", "unset", "revert", "revert-layer":
+		return true
+	}
+	return false
 }
