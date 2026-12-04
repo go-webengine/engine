@@ -30,6 +30,18 @@ import (
 // neither. This is report go-slides's own repro in miniature: an 8.7 MB
 // real photograph is exactly the "many smooth low-frequency regions, not
 // byte-identical to its neighbour" shape this approximates.
+//
+// photoNoise's small per-pixel jitter is part of that shape, not an
+// afterthought: pdfkit >= v0.28.0 tries a PNG row predictor (/Predictor 15)
+// under FlateDecode and keeps it whenever it beats plain deflate
+// (predictor.go's encodeSamples) — and a pure sum-of-sines image, with no
+// per-pixel noise, has exactly the smooth, locally-linear deltas that
+// predictor is built to crush, which let the "baseline" collapse to 0.27x
+// the raw byte count instead of demonstrating anything (caught by this
+// test's own sanity check below). A real photograph carries sensor and
+// quantization noise at this grain, which defeats delta coding the same
+// way, while doing nothing to a frequency-domain JPEG encoder — which is
+// the whole point of what go-slides measured.
 func plasmaPhoto(w, h int) *image.NRGBA {
 	img := image.NewNRGBA(image.Rect(0, 0, w, h))
 	for y := 0; y < h; y++ {
@@ -38,10 +50,29 @@ func plasmaPhoto(w, h int) *image.NRGBA {
 			r := 128 + 60*math.Sin(fx/23) + 40*math.Sin(fy/31) + 25*math.Sin((fx+fy)/17)
 			g := 128 + 60*math.Sin(fx/19+1) + 40*math.Sin(fy/29+2) + 25*math.Sin((fx-fy)/13)
 			b := 128 + 60*math.Sin(fx/27+2) + 40*math.Sin(fy/21+1) + 25*math.Sin((fx*0.5+fy)/11)
-			img.Set(x, y, color.NRGBA{R: clamp8(r), G: clamp8(g), B: clamp8(b), A: 255})
+			img.Set(x, y, color.NRGBA{
+				R: clamp8(r + photoNoise(x, y, 0)),
+				G: clamp8(g + photoNoise(x, y, 1)),
+				B: clamp8(b + photoNoise(x, y, 2)),
+				A: 255,
+			})
 		}
 	}
 	return img
+}
+
+// photoNoise returns a small, deterministic per-pixel perturbation (roughly
+// ±8 levels) for pixel (x, y) on the given channel: a splitmix64-style
+// integer hash, not math/rand, so the fixture it feeds stays byte-for-byte
+// reproducible across runs and platforms.
+func photoNoise(x, y, channel int) float64 {
+	h := uint64(x)*0x9E3779B97F4A7C15 ^ uint64(y)*0xC2B2AE3D27D4EB4F ^ uint64(channel+1)*0x165667B19E3779F9
+	h ^= h >> 33
+	h *= 0xFF51AFD7ED558CCD
+	h ^= h >> 33
+	h *= 0xC4CEB9FE1A85EC53
+	h ^= h >> 33
+	return float64(h%17) - 8 // ~uniform in [-8, 8]
 }
 
 func clamp8(v float64) uint8 {
