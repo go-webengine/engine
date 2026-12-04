@@ -18,8 +18,12 @@ import (
 // lives in the paint package (backed by go-opentype); tests inject a fake.
 type Measurer interface {
 	// Measure returns the advance width in pixels of text in the given family,
-	// size, weight and style (italic).
-	Measure(text string, fam css.FontFamily, sizePx float64, weight int, italic bool) float64
+	// size, weight and style (italic). features are OpenType feature tags to
+	// enable (css.Style.ActiveFontFeatures), on top of whatever tags the
+	// implementation always requests (e.g. required ligatures): layout and
+	// paint must shape with the same features, since a feature can change
+	// both glyph choice and advance width (CSS Fonts 4 §6-7).
+	Measure(text string, fam css.FontFamily, sizePx float64, weight int, italic bool, features ...string) float64
 	// Metrics returns the ascent (baseline offset from the top) and the line
 	// height in pixels for a family/size/weight/style.
 	Metrics(fam css.FontFamily, sizePx float64, weight int, italic bool) (ascent, lineHeight float64)
