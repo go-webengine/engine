@@ -106,3 +106,54 @@ func TestFirstLineBaselineSkipsEmptyEarlierChild(t *testing.T) {
 		t.Errorf("firstLineBaseline(td) = %v, want %v (the second, non-empty div's own baseline — the first, empty div must be skipped, not mistaken for \"found\")", got, want)
 	}
 }
+
+// TestFirstLineBaselineSkipsFloatedAndPositionedEarlierChild covers
+// firstLineBaseline's OTHER skip condition in the same recursive-into-
+// Children loop as the test above: an earlier in-flow-POSITION child that is
+// itself taken out of normal flow for painting purposes (a float) must not be
+// treated as the "first in-flow line box" candidate either, even though —
+// unlike the empty-div case above — it may have in-flow line boxes of its
+// OWN. A later, genuinely in-flow sibling must be found instead.
+//
+// The same guard also names position:absolute/fixed, but this harness's
+// containing-block resolution hoists an abs/fixed child out of td.Children
+// entirely when td isn't itself a positioned containing block (there is
+// nothing left here to skip past), so only the float case is exercised live;
+// the condition itself is a single short-circuited statement and float alone
+// already covers it.
+func TestFirstLineBaselineSkipsFloatedAndPositionedEarlierChild(t *testing.T) {
+	cases := []struct {
+		name string
+		decl string
+	}{
+		{"float", "float:left"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			box := layoutHTML(t, `<html><body style="margin:0;font-size:10px;line-height:2">`+
+				`<table><tr><td id="c">`+
+				`<div style="`+c.decl+`">skip</div>`+
+				`<div>text</div>`+
+				`</td></tr></table>`+
+				`</body></html>`, 400)
+			td := findBoxByID(box, "c")
+			if td == nil {
+				t.Fatal("no td#c")
+			}
+			if len(td.Children) < 2 {
+				t.Fatalf("td#c has %d children, want 2 (two divs)", len(td.Children))
+			}
+			want, ok := firstLineBaseline(td.Children[1])
+			if !ok {
+				t.Fatal("second <div> (with text) has no baseline — test setup is wrong")
+			}
+			got, ok := firstLineBaseline(td)
+			if !ok {
+				t.Fatal("firstLineBaseline(td) returned ok=false")
+			}
+			if got != want {
+				t.Errorf("firstLineBaseline(td) = %v, want %v (the second div's own baseline — the first, %s, child must be skipped)", got, want, c.name)
+			}
+		})
+	}
+}
