@@ -148,8 +148,8 @@ func TestPaintInlineFragmentBackgroundImage(t *testing.T) {
 	paintLineWithImages(dst, frag(st, 10, 5, 46, 20, true, true), map[string]image.Image{"x": src})
 
 	for _, x := range []int{11, 33, 54} {
-		if c := dst.RGBAAt(x, 12); c.B < 150 {
-			t.Errorf("inline bg-image at x=%d = %+v, want blue bitmap", x, c)
+		if c := dst.RGBAAt(x, 12); c.R > 50 || c.B < 150 {
+			t.Errorf("inline bg-image at x=%d = %+v, want blue bitmap {0,100,200,255}", x, c)
 		}
 	}
 	// Bounded: nothing painted outside the fragment box.
