@@ -117,16 +117,24 @@ func TestFirstLineBaselineSkipsEmptyEarlierChild(t *testing.T) {
 //
 // The same guard also names position:absolute/fixed, but this harness's
 // containing-block resolution hoists an abs/fixed child out of td.Children
-// entirely when td isn't itself a positioned containing block (there is
-// nothing left here to skip past), so only the float case is exercised live;
-// the condition itself is a single short-circuited statement and float alone
-// already covers it.
+// entirely regardless of td's own position (static or positioned alike) —
+// there is nothing left here to skip past either way — so only the float
+// case is exercised live; the condition itself is a single short-circuited
+// statement and float alone already covers it.
+//
+// The floated child gets its own margin-top so its baseline sits at a
+// DIFFERENT height than the second div's: without that offset, both boxes
+// start at the same y with the same font, so their first-line baselines
+// coincide and a test comparing them cannot tell whether the skip guard ran
+// at all — it would pass even with the guard deleted (caught by adversarial
+// review of this PR, 2026-12-04). The offset makes the two values diverge,
+// so the assertion only holds when the float is actually skipped.
 func TestFirstLineBaselineSkipsFloatedAndPositionedEarlierChild(t *testing.T) {
 	cases := []struct {
 		name string
 		decl string
 	}{
-		{"float", "float:left"},
+		{"float", "float:left;margin-top:30px"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -143,9 +151,16 @@ func TestFirstLineBaselineSkipsFloatedAndPositionedEarlierChild(t *testing.T) {
 			if len(td.Children) < 2 {
 				t.Fatalf("td#c has %d children, want 2 (two divs)", len(td.Children))
 			}
+			skipped, ok := firstLineBaseline(td.Children[0])
+			if !ok {
+				t.Fatal("first (skip) <div> has no baseline — test setup is wrong")
+			}
 			want, ok := firstLineBaseline(td.Children[1])
 			if !ok {
 				t.Fatal("second <div> (with text) has no baseline — test setup is wrong")
+			}
+			if skipped == want {
+				t.Fatalf("first and second <div> baselines coincide (%v) — test setup cannot discriminate a skipped guard, give the %s child a different offset", want, c.name)
 			}
 			got, ok := firstLineBaseline(td)
 			if !ok {
