@@ -132,7 +132,13 @@ func Begin(root *dom.Node, opt Options) *Session {
 
 // SetMetrics installs (or replaces) the geometry/used-value source the DOM
 // binding reads back. Call it after each layout pass, before running scripts.
-func (s *Session) SetMetrics(m Metrics) { s.b.metrics = m }
+func (s *Session) SetMetrics(m Metrics) {
+	s.b.metrics = m
+	// A layout pass just completed: that is the one point where used geometry is
+	// fresh, so it is where ResizeObserver notifications are gathered and their
+	// callbacks scheduled (see resizeobserver.go).
+	s.b.notifyResizeObservers()
+}
 
 // EventInit carries the extra fields a synthetic event needs beyond
 // type/target — which ones matter depends on typ, mirroring the real DOM
