@@ -11,6 +11,7 @@ import (
 	"math"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-webengine/engine/css"
@@ -271,6 +272,27 @@ func (m *layoutMetrics) Computed(n *dom.Node, prop string) (string, bool) {
 	}
 	if st == nil {
 		return "", false
+	}
+	// Custom properties are read verbatim and are NOT in the switch below: they
+	// are case-sensitive (so the caller must not have kebab-cased them) and their
+	// value is whatever the cascade stored, already inherited from the ancestors
+	// per CSS Variables 1 §2. A stored value that itself contains var() is
+	// expanded here against the same map the cascade would have used.
+	if strings.HasPrefix(prop, "--") {
+		v, ok := st.CustomProps[prop]
+		if !ok {
+			return "", false
+		}
+		if strings.Contains(v, "var(") {
+			if outer, ok := css.SubstituteVars(v, st.CustomProps); ok {
+				return outer, true
+			}
+			// A var() that cannot resolve is invalid at computed-value time; CSS
+			// Variables 1 §3 makes that the guaranteed-invalid value, which reads
+			// back as the empty string — not the raw unresolved text.
+			return "", true
+		}
+		return v, true
 	}
 	switch prop {
 	case "display":
