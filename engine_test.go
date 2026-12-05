@@ -411,7 +411,7 @@ func TestMaxExternalSheetsCoversAModernComponentStyledSite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sheets := e.fetchExternalSheets(context.Background(), doc, 1024)
+	sheets := e.fetchExternalSheets(context.Background(), doc, 1024, 768)
 	if len(sheets) != totalSheets {
 		t.Fatalf("fetched %d sheets, want all %d", len(sheets), totalSheets)
 	}
@@ -457,7 +457,7 @@ func TestMaxExternalSheetsStillBoundsAPathologicalPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sheets := e.fetchExternalSheets(context.Background(), doc, 1024)
+	sheets := e.fetchExternalSheets(context.Background(), doc, 1024, 768)
 	if len(sheets) != maxExternalSheets {
 		t.Fatalf("fetched %d sheets, want exactly the cap (%d)", len(sheets), maxExternalSheets)
 	}

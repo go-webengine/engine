@@ -83,7 +83,7 @@ func (e *Engine) liveMetrics(doc *Document, rp *renderPass, fonts *paint.Fonts, 
 	m.root, m.sig = doc.Root, treeSignature(doc.Root)
 	sheets, imgSize := rp.sheets, rp.imgSize
 	m.relayout = func() (*layout.Box, css.StyleMap) {
-		sm := e.cascade(doc.Root, vpW, sheets, nil, fonts)
+		sm := e.cascade(doc.Root, vpW, vpH, sheets, nil, fonts)
 		box, h := e.layoutDoc(doc.Root, sm, vpW, vpH, fonts, imgSize)
 		sm, box, _ = e.layoutWithContainers(doc.Root, sheets, vpW, vpH, fonts, imgSize, sm, box, h)
 		return box, sm
@@ -513,10 +513,10 @@ func (e *Engine) relayoutPass(ctx context.Context, doc *Document, vpW, vpH int, 
 	// picked up by the cascade's own <style> walk; injected <link> stylesheets
 	// are refetched only when the link set actually changed (bounded network).
 	if k := linkKey(doc.Root); k != s.prevLinks {
-		rp.sheets = e.fetchExternalSheets(ctx, doc, float64(vpW))
+		rp.sheets = e.fetchExternalSheets(ctx, doc, float64(vpW), float64(vpH))
 		s.prevLinks = k
 	}
-	newSm := e.cascade(doc.Root, vpW, rp.sheets, nil, fonts)
+	newSm := e.cascade(doc.Root, vpW, vpH, rp.sheets, nil, fonts)
 	start := time.Now()
 	newBox, newHeight := e.layoutDoc(doc.Root, newSm, vpW, vpH, fonts, rp.imgSize)
 	// A script's DOM/class mutation can change which elements are query

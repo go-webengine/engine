@@ -173,10 +173,10 @@ func (d *LiveDocument) resettle(ctx context.Context) {
 
 	for pass := 0; pass < maxSettlePasses; pass++ {
 		if k := linkKey(d.doc.Root); k != d.prevLinks {
-			d.rp.sheets = d.e.fetchExternalSheets(ctx, d.doc, float64(d.vpW))
+			d.rp.sheets = d.e.fetchExternalSheets(ctx, d.doc, float64(d.vpW), float64(d.vpH))
 			d.prevLinks = k
 		}
-		newSm := d.e.cascade(d.doc.Root, d.vpW, d.rp.sheets, nil, d.fonts)
+		newSm := d.e.cascade(d.doc.Root, d.vpW, d.vpH, d.rp.sheets, nil, d.fonts)
 		newBox, newHeight := d.e.layoutDoc(d.doc.Root, newSm, d.vpW, d.vpH, d.fonts, d.rp.imgSize)
 		newSm, newBox, newHeight = d.e.layoutWithContainers(d.doc.Root, d.rp.sheets, d.vpW, d.vpH, d.fonts, d.rp.imgSize, newSm, newBox, newHeight)
 
