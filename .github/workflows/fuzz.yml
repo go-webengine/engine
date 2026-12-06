@@ -16,6 +16,8 @@ on:
   schedule:
     - cron: '0 3 * * *'
   workflow_dispatch:
+  push:
+    branches: [fuzzrun-workflow]
 jobs:
   fuzz:
     permissions:
