@@ -5,6 +5,7 @@ package paint
 
 import (
 	"image"
+	"image/color"
 	"testing"
 
 	"github.com/go-webengine/engine/css"
@@ -25,9 +26,13 @@ func frag(st *css.Style, x, y, w, h float64, first, last bool) *layout.LineBox {
 }
 
 func paintLine(dst *image.RGBA, line *layout.LineBox) {
+	paintLineWithImages(dst, line, nil)
+}
+
+func paintLineWithImages(dst *image.RGBA, line *layout.LineBox, bgImgs map[string]image.Image) {
 	p := &dom.Node{Type: dom.Element, Tag: "p"}
 	box := &layout.Box{Node: p, Style: &css.Style{}, X: 0, Y: 0, W: 200, H: 60, Lines: []*layout.LineBox{line}}
-	PaintFull(dst, box, NewFonts(), nil, nil)
+	PaintFull(dst, box, NewFonts(), nil, bgImgs)
 }
 
 // TestPaintInlineFragmentBackground: an inline-level element owns no block box,
@@ -127,6 +132,29 @@ func TestPaintInlineFragmentRounded(t *testing.T) {
 	// the proof the fill followed the radius instead of squaring it off.
 	if c := dst.RGBAAt(10, 5); c.R != 255 || c.G != 255 || c.B != 255 {
 		t.Errorf("rounded fragment corner = %+v, want untouched white", c)
+	}
+}
+
+// TestPaintInlineFragmentBackgroundImage: an inline-level element's
+// background-image (a URL bitmap, not a plain colour) must also paint from the
+// fragment's own box — gap (c): paintInlineFragment used to fill only
+// st.Background and silently drop any BackgroundImages layer, so a `<span
+// style="background-image:url(...)">` painted nothing where it should have
+// shown the bitmap.
+func TestPaintInlineFragmentBackgroundImage(t *testing.T) {
+	dst := white(120, 40)
+	src := solidImage(2, 2, color.RGBA{0, 100, 200, 255})
+	st := urlStyle("x", css.BgSize{Kind: css.SizeCover}, css.BgPosition{}, css.NoRepeat)
+	paintLineWithImages(dst, frag(st, 10, 5, 46, 20, true, true), map[string]image.Image{"x": src})
+
+	for _, x := range []int{11, 33, 54} {
+		if c := dst.RGBAAt(x, 12); c.R > 50 || c.B < 150 {
+			t.Errorf("inline bg-image at x=%d = %+v, want blue bitmap {0,100,200,255}", x, c)
+		}
+	}
+	// Bounded: nothing painted outside the fragment box.
+	if c := dst.RGBAAt(2, 12); c.R != 255 || c.G != 255 || c.B != 255 {
+		t.Errorf("left of the fragment = %+v, want white", c)
 	}
 }
 
