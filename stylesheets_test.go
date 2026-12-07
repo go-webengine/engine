@@ -77,7 +77,7 @@ func TestLoadStylesheetsSelectsLinksByMedia(t *testing.T) {
 		t.Errorf("nav display: screen %q, print %q; want block-ish and none", smScreen[nav].Display, smPrint[nav].Display)
 	}
 	// fetchExternalSheets, the pre-Media entry point, is screen.
-	if got := join(e.fetchExternalSheets(context.Background(), doc, 1024)); strings.Contains(got, "display:none") {
+	if got := join(e.fetchExternalSheets(context.Background(), doc, 1024, 768)); strings.Contains(got, "display:none") {
 		t.Errorf("fetchExternalSheets = %q, must be the screen selection", got)
 	}
 }

@@ -24,7 +24,7 @@ func TestChIsAsWideAsZerosInTheRealFont(t *testing.T) {
 		}
 		fonts := paint.NewFonts()
 		e := New()
-		sm := e.cascade(root, 800, nil, nil, fonts)
+		sm := e.cascade(root, 800, 0, nil, nil, fonts)
 		a := findByID(root, "a")
 		st := sm[a]
 		want := fonts.Measure("0000000", st.FontFamily, st.FontSize, st.FontWeight, st.Italic)
@@ -62,7 +62,7 @@ func TestGutterWidthFromLinesAndCh(t *testing.T) {
 			t.Fatal(err)
 		}
 		fonts := paint.NewFonts()
-		sm := New().cascade(root, 800, nil, nil, fonts)
+		sm := New().cascade(root, 800, 0, nil, nil, fonts)
 		box, _ := layout.LayoutDocument(root, sm, 800, fonts, nil)
 		r, ok := layout.BuildIndex(box)[findByID(root, "g")]
 		if !ok {

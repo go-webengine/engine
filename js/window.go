@@ -344,12 +344,24 @@ func (b *binder) installClasslessStorageAPIs(g *goja.Object) {
 				panic(b.vm.NewTypeError("Failed to decode base64"))
 			}
 		}
-		// atob returns a binary string: each byte becomes one char.
-		var sb strings.Builder
-		for _, c := range dec {
-			sb.WriteByte(c)
+		// atob returns a binary string: each byte becomes one code unit,
+		// 0..255. That string must be built as RUNES, never by writing the raw
+		// bytes into a Go string: a Go string is decoded as UTF-8 by this
+		// runtime, and every byte >= 0x80 is an invalid standalone UTF-8
+		// sequence, so it comes back as U+FFFD (65533) instead of its own value
+		// — measured: `atob(<PNG base64>).charCodeAt(0)` returned 65533 for a
+		// 0x89 byte, and `Uint8Array.from(s, c => c.charCodeAt(0))` then held
+		// 0xFD. That is exactly the chain the official client runs to show an
+		// image attachment (dsh-api-session-controller's readAttachment:
+		// atob -> Uint8Array.from -> new Blob -> URL.createObjectURL), so the
+		// corrupted bytes reached the image decoder and no attachment ever
+		// appeared. One rune per byte is the same visible string, validly
+		// encoded.
+		runes := make([]rune, len(dec))
+		for i, c := range dec {
+			runes[i] = rune(c)
 		}
-		return b.vm.ToValue(sb.String())
+		return b.vm.ToValue(string(runes))
 	})
 }
 
@@ -512,35 +524,29 @@ func (b *binder) newPerformance() goja.Value {
 	return o
 }
 
-// mediaQueryMatches evaluates a window.matchMedia() query. It mirrors the CSS
-// cascade so scripts and stylesheets agree on the environment:
-//   - prefers-color-scheme: dark → true (the CSS cascade already applies dark
-//     @media blocks optimistically, and the reference headless Chromium follows
-//     the host's dark appearance); light → false.
-//   - prefers-reduced-motion / prefers-contrast → the no-preference default
-//     (false), matching a default browser.
-//   - min-width / max-width → evaluated against the real viewport width.
-//   - anything else → true (optimistic), matching the CSS media evaluation.
+// mediaQueryMatches evaluates a window.matchMedia() query, and does so through
+// the very same css.MediaAppliesTo the stylesheet cascade uses. There is no
+// second, JS-side table of answers left to drift out of sync with what @media
+// blocks see — which is what lets a class-strategy dark-theme site (react.dev
+// calls matchMedia('(prefers-color-scheme: dark)') and adds `dark` to <html>)
+// land on the same theme its CSS did, and what stops a layout plugin that
+// sizes itself from matchMedia (DSH's useFoldedLandscape(), reading
+// '(orientation: landscape) and (horizontal-viewport-segments: 2)') from
+// seeing a different environment than the CSS does.
 //
-// This is what lets a class-strategy dark-theme site (react.dev calls
-// matchMedia('(prefers-color-scheme: dark)') and adds `dark` to <html>) resolve
-// to the same theme the Chrome reference renders.
+// The viewport reported is Options.ViewportWidth×ViewportHeight, with the
+// device pixel ratio answering `resolution`. Every fixed answer (dark colour
+// scheme, hover, fine pointer, browser display mode, scripting enabled, …)
+// lives in css's mediaKeywordFeatures, and an unrecognised feature makes the
+// query false there (Media Queries 4 §3) — so `matchMedia` and `@media` now
+// agree by construction rather than by two implementations being kept
+// similar.
 func (b *binder) mediaQueryMatches(q string) bool {
-	lq := strings.ToLower(q)
-	if strings.Contains(lq, "prefers-color-scheme") {
-		if strings.Contains(lq, "dark") {
-			return true
-		}
-		if strings.Contains(lq, "light") {
-			return false
-		}
-	}
-	if strings.Contains(lq, "prefers-reduced-motion") ||
-		strings.Contains(lq, "prefers-contrast") ||
-		strings.Contains(lq, "prefers-reduced-data") {
-		return strings.Contains(lq, "no-preference")
-	}
-	return css.MediaAppliesTo(q, css.Media{Width: float64(b.opt.ViewportWidth), Scale: b.dpr()})
+	return css.MediaAppliesTo(q, css.Media{
+		Width:  float64(b.opt.ViewportWidth),
+		Height: float64(b.opt.ViewportHeight),
+		Scale:  b.dpr(),
+	})
 }
 
 // dpr is the page's device pixel ratio: Options.DevicePixelRatio, with 0

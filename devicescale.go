@@ -21,19 +21,20 @@ func (e *Engine) devScale() float64 {
 	return e.DeviceScale
 }
 
-// media is the screen Media a render at CSS viewport width vpW cascades
-// against: width in CSS px (so breakpoints are unaffected by the scale), and
-// the device pixel ratio, which makes the cascade compute lengths in device
-// px and answers the `resolution` media feature.
-func (e *Engine) media(vpW int) css.Media {
-	return css.Media{Width: float64(vpW), Scale: e.devScale()}
+// media is the screen Media a render at a vpW×vpH CSS viewport cascades
+// against: width and height in CSS px (so breakpoints, height features and
+// `orientation` are unaffected by the scale), and the device pixel ratio,
+// which makes the cascade compute lengths in device px and answers the
+// `resolution` media feature.
+func (e *Engine) media(vpW, vpH int) css.Media {
+	return css.Media{Width: float64(vpW), Height: float64(vpH), Scale: e.devScale()}
 }
 
 // cascade is css.CascadeMediaContainers at this engine's device scale. m is
 // the measurer the page is laid out with: the font-relative ch unit is the
 // advance of "0" in it (CSS Values 4 §6.1.1); nil measures ch as 0.5em.
-func (e *Engine) cascade(root *dom.Node, vpW int, sheets []string, containers map[*dom.Node]css.ContainerSize, m layout.Measurer) css.StyleMap {
-	media := e.media(vpW)
+func (e *Engine) cascade(root *dom.Node, vpW, vpH int, sheets []string, containers map[*dom.Node]css.ContainerSize, m layout.Measurer) css.StyleMap {
+	media := e.media(vpW, vpH)
 	if m != nil {
 		media.Advance = m.Measure
 	}
