@@ -47,10 +47,45 @@ func TestFontShorthandExpansion(t *testing.T) {
 		t.Errorf("!important lost: %v", d)
 	}
 	// Invalid or unresolvable at parse time: nothing, as before.
-	for _, bad := range []string{`bold Arial`, `12px`, `12px/`, `12px /`, `12px/1.5`, `inherit`, `var(--f)`, `italic`} {
+	//
+	// `inherit` is deliberately NOT in this list any more. It used to be, on the
+	// theory that a CSS-wide keyword is unparsable here — it is not: CSS Cascade 3
+	// §7.4 says a shorthand given a CSS-wide keyword sets ALL of its longhands to
+	// that keyword, so the correct expansion is five `inherit` declarations, not
+	// nothing. Dropping it silently was a real, visible defect (task-216): the
+	// official DSH frontend's shortcut key caps are `<kbd>` elements whose UA
+	// default is `font-family:monospace`, and the author's only way back is
+	// exactly `font: inherit` — so every key measured in the monospace fallback.
+	for _, bad := range []string{`bold Arial`, `12px`, `12px/`, `12px /`, `12px/1.5`, `var(--f)`, `italic`} {
 		if d := ParseDeclarations("font:" + bad); len(d) != 0 {
 			t.Errorf("%q expanded to %v", bad, d)
 		}
+	}
+}
+
+// A CSS-wide keyword on the `font` shorthand reaches EVERY longhand it covers
+// (CSS Cascade 3 §7.4) — see the block above for the real page this broke.
+func TestFontShorthandCSSWideKeyword(t *testing.T) {
+	for _, kw := range []string{"inherit", "initial", "unset", "revert", "revert-layer"} {
+		got := ParseDeclarations("font:" + kw)
+		want := []Declaration{
+			{Property: "font-style", Value: kw}, {Property: "font-weight", Value: kw},
+			{Property: "font-size", Value: kw}, {Property: "line-height", Value: kw},
+			{Property: "font-family", Value: kw},
+		}
+		if len(got) != len(want) {
+			t.Errorf("font:%s -> %v, want 5 longhands", kw, got)
+			continue
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Errorf("font:%s: %v, want %v", kw, got[i], want[i])
+			}
+		}
+	}
+	// !important survives the keyword expansion too.
+	if d := ParseDeclarations("font:inherit !important"); len(d) != 5 || !d[0].Important || !d[4].Important {
+		t.Errorf("!important lost on font:inherit: %v", d)
 	}
 }
 
