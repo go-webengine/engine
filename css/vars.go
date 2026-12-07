@@ -89,6 +89,15 @@ func resolveClipPathValue(value string, props map[string]string, dark bool) (str
 	return resolveLightDark(value, dark)
 }
 
+// SubstituteVars expands every var() in value against props, returning the
+// resolved text. It is the exported face of substituteVars, for callers outside
+// this package that hold a raw declared value plus its already-inherited custom
+// property map and need the substitution the cascade itself would have done —
+// js's getComputedStyle reads custom properties back through this.
+func SubstituteVars(value string, props map[string]string) (string, bool) {
+	return substituteVars(value, props, 0)
+}
+
 // substituteVars replaces every var() function in value with the referenced
 // custom property's value (recursively resolving nested var() in both the
 // substituted value and in fallbacks). depth guards against reference cycles.
