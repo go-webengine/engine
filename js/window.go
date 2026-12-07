@@ -344,12 +344,24 @@ func (b *binder) installClasslessStorageAPIs(g *goja.Object) {
 				panic(b.vm.NewTypeError("Failed to decode base64"))
 			}
 		}
-		// atob returns a binary string: each byte becomes one char.
-		var sb strings.Builder
-		for _, c := range dec {
-			sb.WriteByte(c)
+		// atob returns a binary string: each byte becomes one code unit,
+		// 0..255. That string must be built as RUNES, never by writing the raw
+		// bytes into a Go string: a Go string is decoded as UTF-8 by this
+		// runtime, and every byte >= 0x80 is an invalid standalone UTF-8
+		// sequence, so it comes back as U+FFFD (65533) instead of its own value
+		// — measured: `atob(<PNG base64>).charCodeAt(0)` returned 65533 for a
+		// 0x89 byte, and `Uint8Array.from(s, c => c.charCodeAt(0))` then held
+		// 0xFD. That is exactly the chain the official client runs to show an
+		// image attachment (dsh-api-session-controller's readAttachment:
+		// atob -> Uint8Array.from -> new Blob -> URL.createObjectURL), so the
+		// corrupted bytes reached the image decoder and no attachment ever
+		// appeared. One rune per byte is the same visible string, validly
+		// encoded.
+		runes := make([]rune, len(dec))
+		for i, c := range dec {
+			runes[i] = rune(c)
 		}
-		return b.vm.ToValue(sb.String())
+		return b.vm.ToValue(string(runes))
 	})
 }
 
