@@ -706,6 +706,7 @@ func (v *vpainter) image(it *layout.InlineItem, clip image.Rectangle) {
 func (v *vpainter) text(st *css.Style, s string, x, baseline float64, col css.Color, invisible bool) {
 	pen := x
 	bold := st.FontWeight >= 600
+	shapeFeatures := append([]string{requiredLigatureFeature}, st.ActiveFontFeatures()...)
 	for _, run := range v.f.Runs(s, st.FontFamily, st.FontWeight, st.Italic) {
 		font := v.f.glyphFont(styleKey{st.FontFamily, bold, st.Italic}, st.FontWeight)
 		if run.Fallback {
@@ -713,7 +714,7 @@ func (v *vpainter) text(st *css.Style, s string, x, baseline float64, col css.Co
 		}
 		face := v.f.runFace(run, st.FontFamily, st.FontSize, st.FontWeight, st.Italic)
 		upem := float64(font.UnitsPerEm())
-		gids := face.Shape(run.Text, requiredLigatureFeature)
+		gids := face.Shape(run.Text, shapeFeatures...)
 		runes := []rune(run.Text)
 		aligned := len(gids) == len(runes)
 		gr := &GlyphRun{Font: font, Size: st.FontSize, Color: col, X: pen, Y: baseline, Glyphs: make([]Glyph, 0, len(gids)), Invisible: invisible, Unselectable: st.UserSelectNone}
