@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - uses: actions/setup-go@v7
-        with: { go-version: '1.27.4' }
+        with: { go-version: '1.27.5' }
       # fuzzrun exits 0 for a pass or the benign deadline, 1 for a CRASH or a
       # failure, 2 when the run could not be made: any non-zero exit is red, and the
       # crasher input is uploaded below. The run: is ONE command, with no shell
