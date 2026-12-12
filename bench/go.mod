@@ -7,11 +7,11 @@ go 1.27.4
 replace github.com/go-webengine/engine => ..
 
 require (
-	github.com/chromedp/cdproto v0.160.12
-	github.com/chromedp/chromedp v0.21.0
-	github.com/go-images/images v0.1.1-0.20261026203936-4ac989d310a1
+	github.com/chromedp/cdproto v0.161.7
+	github.com/chromedp/chromedp v0.24.8
+	github.com/go-images/images v0.5.0
 	github.com/go-webengine/engine v0.0.0-00010101000000-000000000000
-	golang.org/x/image v0.47.0
+	golang.org/x/image v0.49.0
 )
 
 require (
@@ -35,6 +35,7 @@ require (
 	github.com/go-macos/objc v0.12.0 // indirect
 	github.com/go-opentype/fonts v0.14.0 // indirect
 	github.com/go-opentype/opentype v0.21.1 // indirect
+	github.com/go-simd/floats v0.34.0 // indirect
 	github.com/go-simd/highway v0.0.14 // indirect
 	github.com/go-sourcemap/sourcemap v2.1.4+incompatible // indirect
 	github.com/go-webengine/esbuildsandbox v0.1.0 // indirect
@@ -47,6 +48,6 @@ require (
 	github.com/tetratelabs/wazero v1.12.0 // indirect
 	golang.org/x/crypto v0.58.0 // indirect
 	golang.org/x/net v0.62.0 // indirect
-	golang.org/x/sys v0.49.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 )
