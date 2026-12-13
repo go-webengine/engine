@@ -53,14 +53,19 @@ func parseColorScheme(v string) (ColorScheme, bool) {
 
 // UsedDark reports whether the element's used colour scheme is dark, per the
 // "determine the used color scheme" algorithm of CSS Color Adjust 1 §2.3 with
-// this engine's fixed preference: when an element supports BOTH schemes the
-// preferred one is used, which here is dark — the same fixed answer
-// js/window.go's matchMedia gives for `prefers-color-scheme` (the bench suite's
-// reference Chromium runs with a dark appearance). One supported scheme is
-// used as is. With none (`normal`) the UA default scheme applies, which is
+// preferDark as this engine's configured preference (Options.
+// PreferredColorScheme / Media.ColorScheme — "" and "dark" give true, "light"
+// false): when an element supports BOTH schemes the preferred one is used —
+// the same preference js/window.go's matchMedia gives for
+// `prefers-color-scheme`, so an author's own light-dark() and the system
+// colours agree with it. One supported scheme is used as is, regardless of
+// preferDark. With none (`normal`) the UA default scheme applies, which is
 // light: Gecko's LookAndFeel::ColorSchemeForStyle ("Otherwise default content
 // to light"), and Chromium likewise renders a page that never opts in light.
-func (cs ColorScheme) UsedDark() bool {
+func (cs ColorScheme) UsedDark(preferDark bool) bool {
+	if cs == ColorSchemeLight|ColorSchemeDark {
+		return preferDark
+	}
 	return cs&ColorSchemeDark != 0
 }
 

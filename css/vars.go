@@ -64,6 +64,7 @@ func resolveDeclValueScheme(value string, props map[string]string, dark bool) (s
 	if !ok {
 		return "", false
 	}
+	v = expandSystemColors(v)
 	return resolveLightDark(v, dark)
 }
 

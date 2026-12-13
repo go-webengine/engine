@@ -79,6 +79,35 @@ func TestMediaAppliesToLinkMedia(t *testing.T) {
 	}
 }
 
+// TestMediaAppliesToColorScheme checks Media.ColorScheme driving the
+// prefers-color-scheme feature exactly (not optimistically, unlike an
+// unrecognised feature): "" and "dark" match (prefers-color-scheme: dark)
+// and not (prefers-color-scheme: light); "light" is the reverse.
+func TestMediaAppliesToColorScheme(t *testing.T) {
+	for _, c := range []struct {
+		scheme      string
+		dark, light bool
+	}{
+		{"", true, false},
+		{"dark", true, false},
+		{"DARK", true, false},
+		{"light", false, true},
+		{"LIGHT", false, true},
+	} {
+		m := Media{Width: 1024, ColorScheme: c.scheme}
+		if got := MediaAppliesTo("(prefers-color-scheme: dark)", m); got != c.dark {
+			t.Errorf("ColorScheme=%q: dark query = %v, want %v", c.scheme, got, c.dark)
+		}
+		if got := MediaAppliesTo("(prefers-color-scheme: light)", m); got != c.light {
+			t.Errorf("ColorScheme=%q: light query = %v, want %v", c.scheme, got, c.light)
+		}
+	}
+	// A condition naming neither still applies, same as any other feature.
+	if !MediaAppliesTo("(min-width: 100px)", Media{Width: 1024, ColorScheme: "light"}) {
+		t.Error("a query naming no prefers-color-scheme feature must still apply")
+	}
+}
+
 // TestCascadeMediaPrint: CascadeMedia is the Media-typed cascade entry —
 // "@media print" rules apply under Print and "@media screen" ones do not.
 func TestCascadeMediaPrint(t *testing.T) {

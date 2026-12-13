@@ -513,34 +513,28 @@ func (b *binder) newPerformance() goja.Value {
 }
 
 // mediaQueryMatches evaluates a window.matchMedia() query. It mirrors the CSS
-// cascade so scripts and stylesheets agree on the environment:
-//   - prefers-color-scheme: dark → true (the CSS cascade already applies dark
-//     @media blocks optimistically, and the reference headless Chromium follows
-//     the host's dark appearance); light → false.
+// cascade (css.MediaAppliesTo) so scripts and stylesheets agree on the
+// environment:
+//   - prefers-color-scheme → Options.PreferredColorScheme ("" and "dark" are
+//     true, "light" false — "" is this engine's original fixed preference,
+//     which the reference headless Chromium's dark appearance also matches).
 //   - prefers-reduced-motion / prefers-contrast → the no-preference default
-//     (false), matching a default browser.
+//     (false), matching a default browser (css.MediaAppliesTo has no opinion
+//     on these, so they are handled here instead).
 //   - min-width / max-width → evaluated against the real viewport width.
 //   - anything else → true (optimistic), matching the CSS media evaluation.
 //
 // This is what lets a class-strategy dark-theme site (react.dev calls
 // matchMedia('(prefers-color-scheme: dark)') and adds `dark` to <html>) resolve
-// to the same theme the Chrome reference renders.
+// to the same theme the Chrome reference renders by default.
 func (b *binder) mediaQueryMatches(q string) bool {
 	lq := strings.ToLower(q)
-	if strings.Contains(lq, "prefers-color-scheme") {
-		if strings.Contains(lq, "dark") {
-			return true
-		}
-		if strings.Contains(lq, "light") {
-			return false
-		}
-	}
 	if strings.Contains(lq, "prefers-reduced-motion") ||
 		strings.Contains(lq, "prefers-contrast") ||
 		strings.Contains(lq, "prefers-reduced-data") {
 		return strings.Contains(lq, "no-preference")
 	}
-	return css.MediaAppliesTo(q, css.Media{Width: float64(b.opt.ViewportWidth), Scale: b.dpr()})
+	return css.MediaAppliesTo(q, css.Media{Width: float64(b.opt.ViewportWidth), Scale: b.dpr(), ColorScheme: b.opt.PreferredColorScheme})
 }
 
 // dpr is the page's device pixel ratio: Options.DevicePixelRatio, with 0

@@ -1020,6 +1020,40 @@ func TestWindowStubs(t *testing.T) {
 		"aliases=truetruetruetruetrue", "dims=1024,768,1024,768,1,0,0,false,[]")
 }
 
+// TestMatchMediaPreferredColorScheme checks Options.PreferredColorScheme
+// overriding matchMedia's `prefers-color-scheme` answer in both directions,
+// and that "" still gives this engine's original fixed dark preference.
+func TestMatchMediaPreferredColorScheme(t *testing.T) {
+	for _, c := range []struct {
+		pref        string
+		dark, light bool
+	}{
+		{"", true, false},
+		{"dark", true, false},
+		{"light", false, true},
+	} {
+		root, err := dom.Parse(page(`
+			console.log('dark='+matchMedia('(prefers-color-scheme: dark)').matches+' light='+matchMedia('(prefers-color-scheme: light)').matches);
+		`))
+		if err != nil {
+			t.Fatalf("parse: %v", err)
+		}
+		var logs []string
+		Run(root, Options{
+			PageURL:              testURL,
+			UserAgent:            "TestUA/1.0",
+			Client:               http.DefaultClient,
+			Timeout:              3 * time.Second,
+			PreferredColorScheme: c.pref,
+			Log:                  func(s string) { logs = append(logs, s) },
+		})
+		want := fmt.Sprintf("dark=%v light=%v", c.dark, c.light)
+		if !has(logs, want) {
+			t.Errorf("PreferredColorScheme=%q: logs = %v, want a line containing %q", c.pref, logs, want)
+		}
+	}
+}
+
 func TestCustomElementsRegistry(t *testing.T) {
 	// A bare reference to `customElements` (no method call needed) previously
 	// threw an uncaught ReferenceError, since the global didn't exist at all —

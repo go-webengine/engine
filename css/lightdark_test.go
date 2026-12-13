@@ -124,7 +124,10 @@ func TestParseColorScheme(t *testing.T) {
 			t.Errorf("parseColorScheme(%q) = %v,%v want %v,%v", tc.in, got, ok, tc.want, tc.ok)
 		}
 	}
-	if (ColorSchemeLight|ColorSchemeDark).UsedDark() != true || ColorScheme(0).UsedDark() || ColorSchemeLight.UsedDark() {
-		t.Error("UsedDark: want dark for {light,dark} (preferred), light for normal and light")
+	if (ColorSchemeLight|ColorSchemeDark).UsedDark(true) != true || ColorScheme(0).UsedDark(true) || ColorSchemeLight.UsedDark(true) {
+		t.Error("UsedDark(true): want dark for {light,dark} (preferred dark), light for normal and light")
+	}
+	if (ColorSchemeLight|ColorSchemeDark).UsedDark(false) != false || ColorScheme(0).UsedDark(false) || ColorSchemeDark.UsedDark(false) != true {
+		t.Error("UsedDark(false): want light for {light,dark} (preferred light) and normal, dark for dark-only")
 	}
 }
