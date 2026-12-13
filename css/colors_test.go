@@ -142,6 +142,38 @@ func TestSystemColorsCascadeEndToEnd(t *testing.T) {
 	}
 }
 
+// TestSystemColorsInsideLightDark covers an author wrapping system colour
+// keywords in their own light-dark() call (light-dark(Canvas, CanvasText)) —
+// the reviewer of PR css-colorscheme-and-system-colors found expandSystemColors
+// runs before resolveLightDark and expands each keyword to its own
+// light-dark() expression, so the declaration arrives at resolveLightDark as
+// a light-dark() nested inside a light-dark() that must still resolve down to
+// a single, parseable colour literal in both schemes.
+func TestSystemColorsInsideLightDark(t *testing.T) {
+	light, ok := resolveDeclValueScheme("color", "light-dark(Canvas, CanvasText)", nil, false)
+	if !ok {
+		t.Fatal("light resolution failed")
+	}
+	dark, ok := resolveDeclValueScheme("color", "light-dark(Canvas, CanvasText)", nil, true)
+	if !ok {
+		t.Fatal("dark resolution failed")
+	}
+	lc, ok := parseColor(light)
+	if !ok {
+		t.Fatalf("light value %q did not parse as a colour", light)
+	}
+	dc, ok := parseColor(dark)
+	if !ok {
+		t.Fatalf("dark value %q did not parse as a colour", dark)
+	}
+	if lc != (Color{0xff, 0xff, 0xff, 255}) {
+		t.Errorf("light-dark(Canvas, CanvasText) light = %v, want white (Canvas's light value)", lc)
+	}
+	if dc != (Color{0xe0, 0xe0, 0xe0, 255}) {
+		t.Errorf("light-dark(Canvas, CanvasText) dark = %v, want #e0e0e0 (CanvasText's dark value)", dc)
+	}
+}
+
 // TestSystemColorsCascadeDoesNotCorruptNonColorProperties is the full-cascade
 // regression for the bug the reviewer of PR css-colorscheme-and-system-colors
 // found: expandSystemColors used to fire unconditionally on every declaration

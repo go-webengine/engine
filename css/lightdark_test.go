@@ -34,6 +34,48 @@ func TestResolveLightDarkMultipleAndNestedCommas(t *testing.T) {
 	}
 }
 
+// TestResolveLightDarkNested covers a light-dark() branch that is itself a
+// light-dark() call — the shape a system colour keyword's own expansion
+// produces (expandSystemColors turns e.g. Canvas into light-dark(#fff,
+// #121212) before resolveLightDark ever runs, so light-dark(Canvas,
+// CanvasText) arrives here as a light-dark() nested inside a light-dark()).
+// Picking a branch must recursively resolve it rather than leaving the
+// unresolved inner call in the output.
+func TestResolveLightDarkNested(t *testing.T) {
+	in := "light-dark(light-dark(white, black), light-dark(red, blue))"
+	got, ok := resolveLightDark(in, false)
+	if !ok || got != "white" {
+		t.Fatalf("resolveLightDark nested light = %q,%v want %q,true", got, ok, "white")
+	}
+	got, ok = resolveLightDark(in, true)
+	if !ok || got != "blue" {
+		t.Fatalf("resolveLightDark nested dark = %q,%v want %q,true", got, ok, "blue")
+	}
+}
+
+// TestResolveLightDarkNestedMalformed covers a malformed nested call: the
+// outer light-dark() is well-formed, but the branch it picks is itself an
+// invalid light-dark(), which must still fail resolution instead of being
+// passed through literally.
+func TestResolveLightDarkNestedMalformed(t *testing.T) {
+	if _, ok := resolveLightDark("light-dark(light-dark(onlyone), black)", false); ok {
+		t.Error("malformed nested light-dark() should be invalid")
+	}
+}
+
+// TestResolveLightDarkDepthBound covers the maxLightDarkDepth guard: a
+// light-dark() nested deeper than the bound must fail resolution rather than
+// recurse without limit (mirrors maxVarDepth's role for var()).
+func TestResolveLightDarkDepthBound(t *testing.T) {
+	value := "white"
+	for i := 0; i < maxLightDarkDepth+8; i++ {
+		value = "light-dark(" + value + ", black)"
+	}
+	if _, ok := resolveLightDark(value, false); ok {
+		t.Error("nesting past maxLightDarkDepth should fail resolution")
+	}
+}
+
 func TestResolveLightDarkMalformed(t *testing.T) {
 	if _, ok := resolveLightDark("light-dark(onlyone)", true); ok {
 		t.Error("missing second argument should be invalid")

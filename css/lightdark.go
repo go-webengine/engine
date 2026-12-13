@@ -69,15 +69,34 @@ func (cs ColorScheme) UsedDark(preferDark bool) bool {
 	return cs&ColorSchemeDark != 0
 }
 
+// maxLightDarkDepth bounds light-dark() nesting recursion. A system colour
+// keyword expands (expandSystemColors) to its own light-dark() expression, so
+// an author nesting one inside another (CSS Color 5 §7 permits light-dark()
+// arguments to themselves be any <color>, including another light-dark()) is
+// resolved one level at a time; the bound turns a pathological or cyclical
+// expansion into a resolution failure rather than unbounded recursion, the
+// same role maxVarDepth plays for var().
+const maxLightDarkDepth = 32
+
 // resolveLightDark replaces every top-level light-dark(light, dark) function in
 // value with the branch the element's used colour scheme picks (CSS Color 5
 // §7: the first colour when the element colour scheme is light, the second
 // when it is dark), returning false (declaration dropped, same as an
 // unresolvable var()) when a light-dark() is malformed: unterminated, or
-// without exactly one top-level comma splitting its two arguments.
+// without exactly one top-level comma splitting its two arguments. The picked
+// branch is itself resolved recursively (bounded by maxLightDarkDepth), since
+// it may still contain a nested light-dark() — the shape a system colour
+// keyword's own expansion produces (see expandSystemColors).
 func resolveLightDark(value string, dark bool) (string, bool) {
+	return resolveLightDarkDepth(value, dark, 0)
+}
+
+func resolveLightDarkDepth(value string, dark bool, depth int) (string, bool) {
 	if findLightDarkFunc(value, 0) < 0 {
 		return value, true
+	}
+	if depth >= maxLightDarkDepth {
+		return "", false
 	}
 	var b strings.Builder
 	i := 0
@@ -103,7 +122,11 @@ func resolveLightDark(value string, dark bool) (string, bool) {
 		if dark {
 			pick = darkArg
 		}
-		b.WriteString(strings.TrimSpace(pick))
+		resolved, ok := resolveLightDarkDepth(strings.TrimSpace(pick), dark, depth+1)
+		if !ok {
+			return "", false
+		}
+		b.WriteString(resolved)
 		i = closeIdx + 1
 	}
 	return b.String(), true
