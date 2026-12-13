@@ -51,6 +51,14 @@ type Options struct {
 	// DevicePixelRatio backs window.devicePixelRatio and the `resolution`
 	// feature of matchMedia (CSSOM View; Media Queries 4 §5.1). 0 means 1.
 	DevicePixelRatio float64
+	// PreferredColorScheme is the host's `prefers-color-scheme` answer: ""
+	// (the default), "light" or "dark". Empty preserves this engine's
+	// original fixed behaviour (matchMedia and the CSS cascade both act as
+	// if the host prefers dark — see css.ColorScheme.UsedDark). "light" or
+	// "dark" overrides that for both matchMedia's `prefers-color-scheme`
+	// feature and the CSS-side evaluator in css.MediaAppliesTo, and for
+	// which branch of light-dark() and the CSS system colours resolve to.
+	PreferredColorScheme string
 	// Log, if non-nil, receives console.* output as "level: message" lines.
 	Log func(string)
 	// MaxWasmModuleBytes bounds a WebAssembly.compile()/instantiate() call's

@@ -289,14 +289,14 @@ func TestCascadeCustomPropertyCaseSensitive(t *testing.T) {
 // light-dark() polyfill): a guard custom property is set unconditionally,
 // then overridden to EMPTY inside an @media (prefers-color-scheme:dark)
 // block, and an intermediate property threads the guard into a real value.
-// An unrecognised @media feature like prefers-color-scheme is matched
-// optimistically (see mediaMatches), mirroring the "assume dark" convention
-// this engine's JS side already uses for matchMedia — so the dark override
-// should win here. Before the empty-custom-property-value parsing fix, that
-// override's "--guard: " declaration was silently dropped (empty value ==
-// "nothing to apply", true for an ordinary property but not for a custom
-// one), leaving --guard stuck at its unconditional non-empty value forever
-// and the intermediate property permanently built from the WRONG branch.
+// Cascade uses this engine's default colour-scheme preference (dark, see
+// Media.prefersDark), under which that feature matches exactly (see
+// colorSchemeFeaturesHold) — so the dark override should win here. Before
+// the empty-custom-property-value parsing fix, that override's
+// "--guard: " declaration was silently dropped (empty value == "nothing to
+// apply", true for an ordinary property but not for a custom one), leaving
+// --guard stuck at its unconditional non-empty value forever and the
+// intermediate property permanently built from the WRONG branch.
 func TestCascadeCSSToggleThroughMediaGuard(t *testing.T) {
 	st := styleOf(t, `<html><head><style>
 		html{--guard:initial}
@@ -308,6 +308,36 @@ func TestCascadeCSSToggleThroughMediaGuard(t *testing.T) {
 	// back to red.
 	if st.Color != (Color{0, 0, 128, 255}) {
 		t.Errorf("colour = %v, want navy (dark media override took effect)", st.Color)
+	}
+}
+
+// TestCascadeCSSToggleThroughMediaGuardLight is
+// TestCascadeCSSToggleThroughMediaGuard with the preference configured to
+// "light": the dark-only override must NOT match now, so --guard keeps its
+// unconditional "initial" value (a literal token, not the CSS-wide
+// keyword), and --toggle substitutes to "initial navy". That is set (not
+// empty), so color's var(--toggle, red) fallback does NOT apply — it only
+// applies when --toggle itself is unset — and "initial navy" is not a valid
+// <color>, so the color declaration is invalid and the inherited value
+// (the UA initial black, nothing in the ancestry overrides it here) is used
+// instead of either navy or red.
+func TestCascadeCSSToggleThroughMediaGuardLight(t *testing.T) {
+	root, err := dom.Parse(`<html><head><style>
+		html{--guard:initial}
+		@media (prefers-color-scheme:dark){html{--guard: }}
+		p{--toggle:var(--guard) navy; color:var(--toggle, red)}
+	</style></head><body><p>x</p></body></html>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sm := CascadeMedia(root, Media{ColorScheme: "light"}, nil)
+	n := dom.Find(root, "p")
+	st := sm[n]
+	if st == nil {
+		t.Fatal("no style for <p>")
+	}
+	if st.Color != (Color{0, 0, 0, 255}) {
+		t.Errorf("colour = %v, want black (light preference, dark override must not match, invalid colour falls back to inherited)", st.Color)
 	}
 }
 

@@ -349,6 +349,14 @@ type Engine struct {
 	// reflects the scale. 0 or 1 (the default) renders at one device pixel per
 	// CSS px, exactly as before.
 	DeviceScale float64
+	// PreferredColorScheme is the host's `prefers-color-scheme` answer: ""
+	// (the default), "light" or "dark". Empty preserves this engine's
+	// original fixed behaviour (the CSS cascade and matchMedia both act as
+	// if the host prefers dark). It drives the `prefers-color-scheme` media
+	// feature, which of an author's own light-dark() branches and CSS
+	// system colours (Canvas, LinkText, ...) resolve, and which scheme
+	// `color-scheme: light dark` elements use.
+	PreferredColorScheme string
 	// FontFaces are typefaces the host provides to every render, as a
 	// browser's installed fonts: text whose font-family names one of these
 	// families is set in it without the page declaring an @font-face. A
