@@ -717,16 +717,6 @@ func (b *binder) callSafely(fn goja.Callable, self goja.Value, args ...goja.Valu
 		}
 	}()
 	b.vm.ClearInterrupt()
-	// ClearInterrupt wipes any pending interrupt — including the watchdog's
-	// one-shot timer fired while THIS callback (or an earlier one) was
-	// already running. Re-arm it here so a callback entered after the
-	// budget is already spent (e.g. a ServiceWorker's second lifecycle
-	// listener, dispatched by a loop that doesn't itself check b.expired()
-	// between iterations) still gets interrupted instead of running
-	// unbounded. Mirrors execute's own ctx-cancelled re-arm, js.go:596.
-	if b.expired() {
-		b.vm.Interrupt("script budget exceeded")
-	}
 	if _, err := fn(self, args...); err != nil {
 		b.logf("callback: %v", err)
 	}

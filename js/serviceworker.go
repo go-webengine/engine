@@ -184,6 +184,14 @@ func (reg *swRegistration) dispatchLifecycle(typ string) {
 	ev := reg.swb.vm.NewObject()
 	ev.Set("waitUntil", func(goja.FunctionCall) goja.Value { return goja.Undefined() })
 	for _, fn := range fns {
+		// Matches runScripts'/drainTimers' own pre-call b.expired() check
+		// (js.go:529,672): once the budget is spent, stop dispatching rather
+		// than entering callSafely, whose ClearInterrupt would otherwise wipe
+		// the watchdog's one-shot interrupt an earlier listener already used
+		// and let a second runaway listener run unbounded.
+		if reg.swb.expired() {
+			return
+		}
 		reg.swb.callSafely(fn, goja.Undefined(), ev)
 	}
 }
@@ -223,6 +231,10 @@ func (b *binder) dispatchReloadFetchEvent() {
 	})
 
 	for _, fn := range fns {
+		// See dispatchLifecycle's own comment on this same check.
+		if reg.swb.expired() {
+			return
+		}
 		reg.swb.callSafely(fn, goja.Undefined(), evObj)
 	}
 	if responded == nil {

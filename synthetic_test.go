@@ -8,6 +8,7 @@ package engine
 import (
 	"context"
 	"testing"
+	"time"
 
 	"image"
 
@@ -242,6 +243,48 @@ func TestKeyDownReachesPageScriptAndReportsPrevented(t *testing.T) {
 	}
 	if !prevented {
 		t.Fatal("KeyDown(Enter): want defaultPrevented=true")
+	}
+	if got := dom.TextContent(findByID(live.Document().Root, "log")); got != "submitted" {
+		t.Fatalf("log = %q, want %q", got, "submitted")
+	}
+}
+
+// TestKeyDownAfterSessionBudgetExpiredStillDispatches guards against the
+// regression a ServiceWorker watchdog review caught: an earlier fix made
+// callSafely itself re-arm the interrupt whenever the session's wall-clock
+// script budget (JSTimeout) had elapsed, but callSafely is also the seam
+// Session.Dispatch uses for ALL live event dispatch (events.go), not just the
+// two ServiceWorker loops the fix targeted. That would have killed an
+// ordinary, finite keydown handler just because the session had been open
+// longer than JSTimeout, even though the handler itself never ran away. The
+// real fix stays scoped to serviceworker.go's own dispatch loops; this test
+// pins the contract that Dispatch (via KeyDown here) keeps working no matter
+// how long the session has been idle since open.
+func TestKeyDownAfterSessionBudgetExpiredStillDispatches(t *testing.T) {
+	const src = `<html><body><input id="a">
+		<div id="log">none</div>
+		<script>
+			document.getElementById('a').addEventListener('keydown', function(e){
+				if (e.key === 'Enter') {
+					e.preventDefault();
+					document.getElementById('log').textContent = 'submitted';
+				}
+			});
+		</script>
+	</body></html>`
+	e := New()
+	e.JSTimeout = 20 * time.Millisecond
+	live := openFixture(t, e, src, image.Rect(0, 0, 200, 200))
+	a := findByID(live.Document().Root, "a")
+
+	time.Sleep(100 * time.Millisecond)
+
+	prevented, _, _, err := live.KeyDown(context.Background(), a, "Enter")
+	if err != nil {
+		t.Fatalf("KeyDown after budget expired: %v", err)
+	}
+	if !prevented {
+		t.Fatal("KeyDown(Enter) after budget expired: want defaultPrevented=true")
 	}
 	if got := dom.TextContent(findByID(live.Document().Root, "log")); got != "submitted" {
 		t.Fatalf("log = %q, want %q", got, "submitted")
