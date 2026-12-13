@@ -297,3 +297,146 @@ func TestCrossOriginIsolatedFromHeaderValues(t *testing.T) {
 		}
 	}
 }
+
+// --- empty-listener guards (serviceworker.go:175, :200) ---
+//
+// Both guards only ever fire when the listener slice IS empty, and in that
+// exact scenario deleting the guard (mutsweep's default -mutate delete)
+// leaves the subsequent `for range fns` looping zero times regardless — the
+// ONLY observable difference is one extra, immediately-discarded
+// vm.NewObject() allocation for the event object. There is no
+// COOP/COEP/crossOriginIsolated/fetch outcome to assert on here (confirmed:
+// TestServiceWorkerInstallAndActivateListenersRun and
+// TestServiceWorkerActivatedWithoutFetchListenerLeavesCrossOriginIsolatedFalse
+// both leave this exact empty-slice path's guard-vs-no-guard behavior
+// identical), so testing.AllocsPerRun on the guard's own cost is the
+// causal evidence mutsweep's own triage note asks for.
+
+func TestDispatchLifecycleWithNoListenersAllocatesNothing(t *testing.T) {
+	swb := newTestWorkerBinder()
+	reg := &swRegistration{swb: swb, listeners: map[string][]goja.Callable{}}
+	allocs := testing.AllocsPerRun(100, func() {
+		reg.dispatchLifecycle("install")
+	})
+	if allocs != 0 {
+		t.Fatalf("dispatchLifecycle with no \"install\" listeners allocated %v (want 0): "+
+			"the len(fns)==0 guard at serviceworker.go:175 should return before "+
+			"building the ExtendableEvent object", allocs)
+	}
+}
+
+func TestDispatchReloadFetchEventWithNoFetchListenerAllocatesNothing(t *testing.T) {
+	b := newTestWorkerBinder()
+	reg := &swRegistration{swb: b, listeners: map[string][]goja.Callable{}, activated: true}
+	b.serviceWorker = reg
+	allocs := testing.AllocsPerRun(100, func() {
+		b.dispatchReloadFetchEvent()
+	})
+	if allocs != 0 {
+		t.Fatalf("dispatchReloadFetchEvent with no \"fetch\" listener allocated %v (want 0): "+
+			"the len(fns)==0 guard at serviceworker.go:200 should return before "+
+			"building the FetchEvent/Request objects", allocs)
+	}
+}
+
+// --- responded-not-a-fulfilled-promise guard (serviceworker.go:229) ---
+
+// TestServiceWorkerRespondWithPlainValueLeavesCrossOriginIsolatedFalse exercises
+// the "!ok" half of the guard directly: respondWith is called with a plain
+// value that was never wrapped in a Promise at all, so
+// responded.Export().(*goja.Promise) fails. Without the guard, the next line
+// calls (*goja.Promise)(nil).Result(), which panics — the guard's job is to
+// fail this gracefully instead.
+func TestServiceWorkerRespondWithPlainValueLeavesCrossOriginIsolatedFalse(t *testing.T) {
+	srv := swServerWithPaths(t, map[string]string{
+		"/sw-plain-respond.js": `
+			self.addEventListener('fetch', function(e) {
+				e.respondWith('not-a-promise-at-all');
+			});
+		`,
+	})
+	_, logs, res := runSWPage(t, srv, `
+		navigator.serviceWorker.register('/sw-plain-respond.js').then(function(reg) {
+			location.reload();
+			console.log('after=' + window.crossOriginIsolated);
+		});
+	`)
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v logs=%v", res, logs)
+	}
+	mustHave(t, logs, "after=false")
+}
+
+// TestServiceWorkerRespondWithRejectedPromiseCarryingCOIHeadersStaysFalse
+// exercises the "prom.State() != PromiseStateFulfilled" half of the guard
+// with a payload chosen so the guard is the ONLY thing stopping a false
+// positive: the rejected promise's own rejection reason is a Response-shaped
+// object carrying the exact headers that would flip crossOriginIsolated true
+// if read. With the guard, a rejected respondWith() must never apply
+// headers at all, fulfilled or not; without it, prom.Result() returns this
+// Response object just as readily as a fulfilled one would, and
+// crossOriginIsolatedFromHeaderValues reads its headers as true — a real
+// behavioral flip, not an allocation-only difference.
+func TestServiceWorkerRespondWithRejectedPromiseCarryingCOIHeadersStaysFalse(t *testing.T) {
+	srv := swServerWithPaths(t, map[string]string{
+		"/sw-reject-with-coi-headers.js": `
+			self.addEventListener('fetch', function(e) {
+				e.respondWith(Promise.reject(new Response('', {
+					headers: {
+						'Cross-Origin-Opener-Policy': 'same-origin',
+						'Cross-Origin-Embedder-Policy': 'require-corp'
+					}
+				})));
+			});
+		`,
+	})
+	_, logs, res := runSWPage(t, srv, `
+		navigator.serviceWorker.register('/sw-reject-with-coi-headers.js').then(function(reg) {
+			location.reload();
+			console.log('after=' + window.crossOriginIsolated);
+		});
+	`)
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v logs=%v", res, logs)
+	}
+	mustHave(t, logs, "after=false")
+}
+
+// --- already-isolated idempotency guard (serviceworker.go:241) ---
+
+// TestServiceWorkerSecondReloadWhenAlreadyIsolatedDoesNotReinstallSharedArrayBuffer
+// exercises the guard's actual job: once b.opt.CrossOriginIsolated is true,
+// a second reload must NOT rerun installSharedArrayBuffer/installAtomics.
+// installSharedArrayBuffer (atomics.go:282) builds a brand-new constructor
+// function object every time it runs (only the prototype is cached), so a
+// second, guard-skipped install replaces window.SharedArrayBuffer with a
+// different function identity — observable by capturing the reference
+// across both reloads and comparing it, with no allocation-only escape
+// available here.
+func TestServiceWorkerSecondReloadWhenAlreadyIsolatedDoesNotReinstallSharedArrayBuffer(t *testing.T) {
+	srv := swServerWithPaths(t, map[string]string{
+		"/sw-coi-identity.js": `
+			self.addEventListener('fetch', function(e) {
+				e.respondWith(Promise.resolve(new Response('', {
+					headers: {
+						'Cross-Origin-Opener-Policy': 'same-origin',
+						'Cross-Origin-Embedder-Policy': 'require-corp'
+					}
+				})));
+			});
+		`,
+	})
+	_, logs, res := runSWPage(t, srv, `
+		navigator.serviceWorker.register('/sw-coi-identity.js').then(function(reg) {
+			location.reload();
+			var sab1 = window.SharedArrayBuffer;
+			location.reload();
+			var sab2 = window.SharedArrayBuffer;
+			console.log('same=' + (sab1 === sab2));
+		});
+	`)
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v logs=%v", res, logs)
+	}
+	mustHave(t, logs, "same=true")
+}
