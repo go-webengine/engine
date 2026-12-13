@@ -62,6 +62,13 @@ func TestRunNeitherURLNorFile(t *testing.T) {
 	}
 }
 
+func TestRunBadColorScheme(t *testing.T) {
+	if code := run([]string{"-file", offlineFixture(t), "-out",
+		filepath.Join(t.TempDir(), "o.png"), "-color-scheme", "blue"}, os.Stderr); code != 2 {
+		t.Errorf("bad -color-scheme: code = %d, want 2", code)
+	}
+}
+
 func offlineFixture(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
