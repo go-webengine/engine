@@ -27,6 +27,7 @@ func TestExpandSystemColors(t *testing.T) {
 		{"single-quoted-string", `content: 'Mark'`, `content: 'Mark'`},
 		{"quoted-grid-areas", `"canvas nav"`, `"canvas nav"`},
 		{"two-keywords", "Canvas CanvasText", systemColors["canvas"] + " " + systemColors["canvastext"]},
+		{"escaped-quote-in-string", `content: "Mark\"s Canvas"`, `content: "Mark\"s Canvas"`},
 	}
 	for _, c := range cases {
 		if got := expandSystemColors(c.in); got != c.want {
