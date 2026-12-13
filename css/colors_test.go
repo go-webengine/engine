@@ -35,17 +35,61 @@ func TestExpandSystemColors(t *testing.T) {
 	}
 }
 
+// TestExpandSystemColorsSkipsURLs checks that expandSystemColors never scans
+// the inside of a url(...) token: a path component is not CSS identifier
+// syntax, so a system-colour-keyword-shaped substring there (mark.png,
+// highlight/x.png) must pass through byte-for-byte.
+func TestExpandSystemColorsSkipsURLs(t *testing.T) {
+	cases := []struct{ name, in, want string }{
+		{"bare-path", "url(images/mark.png)", "url(images/mark.png)"},
+		{"full-url", "url(https://example.com/highlight/x.png)", "url(https://example.com/highlight/x.png)"},
+		{"quoted", `url("images/mark.png")`, `url("images/mark.png")`},
+		{"mixed-with-keyword", "Canvas url(images/mark.png)", systemColors["canvas"] + " url(images/mark.png)"},
+	}
+	for _, c := range cases {
+		if got := expandSystemColors(c.in); got != c.want {
+			t.Errorf("%s: expandSystemColors(%q) = %q, want %q", c.name, c.in, got, c.want)
+		}
+	}
+}
+
+// TestResolveDeclValueSchemeGatesByProperty checks that system-colour
+// expansion in resolveDeclValueScheme fires only for a colour-valued
+// property: the reviewer of PR css-colorscheme-and-system-colors found that
+// unconditional expansion corrupted a font-family name, a counter() argument,
+// and an animation keyword (none of them colour-valued) into a colour
+// literal, since each of those bare words happens to also be a system-colour
+// keyword.
+func TestResolveDeclValueSchemeGatesByProperty(t *testing.T) {
+	cases := []struct{ name, prop, in, want string }{
+		{"font-family-not-expanded", "font-family", "Field, sans-serif", "Field, sans-serif"},
+		{"counter-not-expanded", "content", "counter(mark)", "counter(mark)"},
+		{"animation-keyword-not-expanded", "animation", "highlight 1s ease", "highlight 1s ease"},
+		{"color-is-expanded", "color", "LinkText", "#0000ee"},
+		{"background-image-url-untouched", "background-image", "url(img/mark.png)", "url(img/mark.png)"},
+	}
+	for _, c := range cases {
+		got, ok := resolveDeclValueScheme(c.prop, c.in, nil, false)
+		if !ok {
+			t.Fatalf("%s: resolution failed", c.name)
+		}
+		if got != c.want {
+			t.Errorf("%s: resolveDeclValueScheme(%q, %q, ...) = %q, want %q", c.name, c.prop, c.in, got, c.want)
+		}
+	}
+}
+
 // TestSystemColorsResolveByScheme exercises a full declaration through
 // resolveDeclValueScheme (the same path the cascade uses), checking that a
 // system colour keyword resolves to a different literal colour under light
 // vs dark, via the same light-dark() machinery an author's own light-dark()
 // call uses.
 func TestSystemColorsResolveByScheme(t *testing.T) {
-	light, ok := resolveDeclValueScheme("Canvas", nil, false)
+	light, ok := resolveDeclValueScheme("color", "Canvas", nil, false)
 	if !ok {
 		t.Fatal("light resolution failed")
 	}
-	dark, ok := resolveDeclValueScheme("Canvas", nil, true)
+	dark, ok := resolveDeclValueScheme("color", "Canvas", nil, true)
 	if !ok {
 		t.Fatal("dark resolution failed")
 	}
@@ -94,5 +138,29 @@ func TestSystemColorsCascadeEndToEnd(t *testing.T) {
 	}
 	if darkP.Color == lightP.Color {
 		t.Errorf("LinkText colour = %v for both light and dark", darkP.Color)
+	}
+}
+
+// TestSystemColorsCascadeDoesNotCorruptNonColorProperties is the full-cascade
+// regression for the bug the reviewer of PR css-colorscheme-and-system-colors
+// found: expandSystemColors used to fire unconditionally on every declaration
+// value, so a background-image URL containing "mark" and a font-family named
+// "Highlight" both came out corrupted into a colour literal.
+func TestSystemColorsCascadeDoesNotCorruptNonColorProperties(t *testing.T) {
+	html := `<body><p style="background-image:url(img/mark.png);font-family:Highlight">x</p></body>`
+	root, err := dom.Parse(html)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sm := CascadeMedia(root, Media{ColorScheme: "light"}, nil)
+	p := sm[dom.Find(root, "p")]
+	if p == nil {
+		t.Fatal("no style for <p>")
+	}
+	if len(p.BackgroundImages) != 1 || p.BackgroundImages[0].Kind != BgURL || p.BackgroundImages[0].URL != "img/mark.png" {
+		t.Errorf("background-image = %+v, want one BgURL img/mark.png", p.BackgroundImages)
+	}
+	if p.FontFamily.Names != "highlight" {
+		t.Errorf("font-family.Names = %q, want %q", p.FontFamily.Names, "highlight")
 	}
 }

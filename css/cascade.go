@@ -344,7 +344,7 @@ func computeElement(n *dom.Node, parent Style, rules []Rule, idx *ruleIndex, hos
 	// it; a var() that cannot resolve (and has no fallback) drops the whole
 	// declaration, leaving the inherited/initial value in place.
 	applyResolved := func(d Declaration, emRef float64) {
-		v, ok := resolveDeclValueScheme(d.Value, st.CustomProps, st.ColorScheme.UsedDark(preferDark))
+		v, ok := resolveDeclValueScheme(d.Property, d.Value, st.CustomProps, st.ColorScheme.UsedDark(preferDark))
 		if !ok {
 			return
 		}
@@ -476,7 +476,7 @@ func computePseudoElement(n *dom.Node, elementStyle Style, rules []Rule, idx *ru
 
 	st := inheritFrom(elementStyle)
 	applyResolved := func(d Declaration, emRef float64) {
-		v, ok := resolveDeclValueScheme(d.Value, st.CustomProps, st.ColorScheme.UsedDark(preferDark))
+		v, ok := resolveDeclValueScheme(d.Property, d.Value, st.CustomProps, st.ColorScheme.UsedDark(preferDark))
 		if !ok {
 			return
 		}

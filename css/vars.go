@@ -43,16 +43,23 @@ func isCustomProperty(prop string) bool {
 // a calc()/light-dark() is malformed or outside what this engine evaluates:
 // such a declaration is invalid at computed-value time and must be dropped
 // by the caller (so the property keeps its inherited/initial value). A value
-// with none of these constructs is returned unchanged.
+// with none of these constructs is returned unchanged. It has no property
+// name to judge colour-valued-ness by, so it never expands a system colour
+// keyword — callers that know the declaration's property should use
+// resolveDeclValueScheme directly instead.
 func resolveDeclValue(value string, props map[string]string) (string, bool) {
-	return resolveDeclValueScheme(value, props, false)
+	return resolveDeclValueScheme("", value, props, false)
 }
 
-// resolveDeclValueScheme is resolveDeclValue for an element whose used colour
-// scheme is dark when dark is true: light-dark() resolves AFTER var()
-// substitution, so a custom property holding light-dark() takes the scheme of
-// the element that uses it, not of the one that declared it.
-func resolveDeclValueScheme(value string, props map[string]string, dark bool) (string, bool) {
+// resolveDeclValueScheme is resolveDeclValue for a declaration of property
+// prop, on an element whose used colour scheme is dark when dark is true:
+// light-dark() resolves AFTER var() substitution, so a custom property
+// holding light-dark() takes the scheme of the element that uses it, not of
+// the one that declared it. System colour keywords (expandSystemColors) are
+// only expanded when prop is a colour-valued property (isColorValuedProperty)
+// — a bare word like "Field" or "Mark" is a colour only in that context, and
+// corrupts a font-family name or counter() argument otherwise.
+func resolveDeclValueScheme(prop, value string, props map[string]string, dark bool) (string, bool) {
 	if findVarFunc(value, 0) >= 0 {
 		v, ok := substituteVars(value, props, 0)
 		if !ok {
@@ -64,7 +71,9 @@ func resolveDeclValueScheme(value string, props map[string]string, dark bool) (s
 	if !ok {
 		return "", false
 	}
-	v = expandSystemColors(v)
+	if isColorValuedProperty(prop) {
+		v = expandSystemColors(v)
+	}
 	return resolveLightDark(v, dark)
 }
 

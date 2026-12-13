@@ -76,13 +76,49 @@ var systemColors = map[string]string{
 	"visitedtext":      "light-dark(#551a8b, #c58af9)",
 }
 
+// colorValuedProperties is the set of CSS property names (css/parse.go's own
+// apply switch) whose value can carry a <color> — including a system colour
+// keyword — as opposed to a bare identifier that means something else
+// entirely (font-family: Field, counter(mark), list-style-type: disc, an
+// animation or grid-area name): expandSystemColors must never fire for the
+// latter, since a bare word there is never a colour. background/background-
+// image are included for their gradient colour stops, not because every one
+// of their tokens is a colour.
+var colorValuedProperties = map[string]bool{
+	"color":                   true,
+	"fill":                    true,
+	"stroke":                  true,
+	"background-color":        true,
+	"background":              true,
+	"background-image":        true,
+	"box-shadow":              true,
+	"filter":                  true,
+	"backdrop-filter":         true,
+	"-webkit-backdrop-filter": true,
+	"border":                  true,
+	"border-top":              true,
+	"border-right":            true,
+	"border-bottom":           true,
+	"border-left":             true,
+	"border-color":            true,
+}
+
+// isColorValuedProperty reports whether prop is one of colorValuedProperties.
+func isColorValuedProperty(prop string) bool {
+	return colorValuedProperties[prop]
+}
+
 // expandSystemColors replaces every CSS system colour keyword (see
 // systemColors) appearing in value with its light-dark() expansion, so the
 // same resolveLightDark pass that already resolves an author's own
 // light-dark() call also resolves these — no separate colour-scheme-aware
 // path is needed for parseColor's many call sites. Scanning tracks single-
 // and double-quoted string literals so a keyword spelled inside one (e.g.
-// content: "Mark", grid-template-areas "canvas nav") is left untouched.
+// content: "Mark", grid-template-areas "canvas nav") is left untouched, and
+// likewise skips the entire parenthesised span of a url(...) token (quoted or
+// not) verbatim, since an unquoted url's path component is not CSS identifier
+// syntax at all and must never be scanned for keywords (e.g.
+// url(images/mark.png) is a path, not the word "mark").
 func expandSystemColors(value string) string {
 	var b strings.Builder
 	var quote byte
@@ -112,6 +148,13 @@ func expandSystemColors(value string) string {
 				j++
 			}
 			token := value[i:j]
+			if strings.EqualFold(token, "url") && j < len(value) && value[j] == '(' {
+				if end, ok := matchParen(value, j); ok {
+					b.WriteString(value[i : end+1])
+					i = end + 1
+					continue
+				}
+			}
 			if expansion, ok := systemColors[strings.ToLower(token)]; ok {
 				b.WriteString(expansion)
 			} else {
