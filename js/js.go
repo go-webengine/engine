@@ -387,6 +387,15 @@ type binder struct {
 	// Worker, making drainWorkerInboxes and stopWorkers true no-ops for them.
 	workers []*jsWorker
 
+	// serviceWorker is this page's single navigator.serviceWorker
+	// registration (see serviceworker.go), nil until
+	// navigator.serviceWorker.register() is called. Scoped deliberately to
+	// "at most one, same-origin, controlling this page" — the
+	// coi-serviceworker polyfill pattern this feature targets never
+	// registers more than one SW per page — not the full multi-registration/
+	// multi-scope model a real browser implements.
+	serviceWorker *swRegistration
+
 	// ownedSharedBuffers holds every ArrayBuffer-classed object THIS binder's
 	// own VM registered in the package-level sharedBufferRegistry (atomics.go)
 	// — its own `new SharedArrayBuffer(n)` calls, and every one reconstructed

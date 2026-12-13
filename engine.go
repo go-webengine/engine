@@ -670,6 +670,16 @@ func (e *Engine) renderCoreStaged(ctx context.Context, doc *Document, vpW, vpH i
 	// post-script title (matching what a browser tab would show).
 	doc.Title = dom.Title(doc.Root)
 
+	// A registered ServiceWorker's "fetch" handler may have injected
+	// Cross-Origin-Opener-Policy/Cross-Origin-Embedder-Policy headers on a
+	// location.reload() it intercepted (the coi-serviceworker polyfill
+	// pattern) — fold that back onto the document the same way doc.Title is
+	// re-derived above. Never clears an already-true value set from the real
+	// response headers.
+	if sess != nil {
+		doc.CrossOriginIsolated = doc.CrossOriginIsolated || sess.CrossOriginIsolated()
+	}
+
 	// Last-resort meta/OG fallback: an un-hydratable SPA lays out to nothing
 	// (no visible text or images). Rather than return a blank page, synthesise a
 	// readable card from the page's OpenGraph/meta tags and render THAT instead.

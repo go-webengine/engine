@@ -543,7 +543,7 @@ func TestNetHelpers(t *testing.T) {
 		t.Fatal("orUndefined passthrough")
 	}
 	// requestInit with a non-object and with an object.
-	m, h, bd := requestInit(goja.Undefined())
+	m, h, bd := requestInit(vm, goja.Undefined())
 	if m != "GET" || len(h) != 0 || bd != "" {
 		t.Fatal("requestInit default")
 	}
@@ -553,7 +553,7 @@ func TestNetHelpers(t *testing.T) {
 	hdr := vm.NewObject()
 	hdr.Set("X", "1")
 	obj.Set("headers", hdr)
-	m2, h2, bd2 := requestInit(obj)
+	m2, h2, bd2 := requestInit(vm, obj)
 	if m2 != "PUT" || bd2 != "b" || h2["X"] != "1" {
 		t.Fatalf("requestInit object: %s %v %s", m2, h2, bd2)
 	}

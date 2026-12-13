@@ -27,6 +27,12 @@ type jsSession struct{}
 // Close is a no-op.
 func (*jsSession) Close() {}
 
+// CrossOriginIsolated mirrors js.Session's own method of the same name
+// (settle_scripts.go's jsSession IS js.Session under that build) so
+// renderCoreStaged's fold-back line compiles under both build tags. No
+// script ever runs here, so there is no ServiceWorker to change it.
+func (*jsSession) CrossOriginIsolated() bool { return false }
+
 // markJSEnabled leaves the no-JS fallback in place: no script runs.
 func markJSEnabled(*dom.Node) {}
 
