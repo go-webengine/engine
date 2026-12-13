@@ -338,11 +338,11 @@ func TestOPFSSyncAccessHandleReadWriteRoundTrip(t *testing.T) {
 	}
 	var logs []string
 	res := Run(root, Options{
-		PageURL:   testURL,
-		Client:    http.DefaultClient,
-		Timeout:   3 * time.Second,
-		Log:       func(s string) { logs = append(logs, s) },
-		OPFSRoot:  t.TempDir(),
+		PageURL:  testURL,
+		Client:   http.DefaultClient,
+		Timeout:  3 * time.Second,
+		Log:      func(s string) { logs = append(logs, s) },
+		OPFSRoot: t.TempDir(),
 	})
 	if res.ScriptsFailed != 0 {
 		t.Fatalf("script failed: %+v logs=%v", res, logs)
