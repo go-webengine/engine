@@ -114,12 +114,21 @@ func Begin(root *dom.Node, opt Options) *Session {
 
 	// One watchdog for the whole session: interrupt a runaway script once the
 	// budget is spent or the caller's context is cancelled. Stopped by Close.
-	timer := time.AfterFunc(opt.Timeout, func() { b.vm.Interrupt("script budget exceeded") })
+	// Also interrupts a registered ServiceWorker's own VM (a separate
+	// *goja.Runtime from b.vm, see serviceworker.go) — without this, a
+	// runaway SW script or listener would never be interrupted at all.
+	interrupt := func(reason string) {
+		b.vm.Interrupt(reason)
+		if reg := b.currentServiceWorker(); reg != nil {
+			reg.swb.vm.Interrupt(reason)
+		}
+	}
+	timer := time.AfterFunc(opt.Timeout, func() { interrupt("script budget exceeded") })
 	done := make(chan struct{})
 	go func() {
 		select {
 		case <-opt.Ctx.Done():
-			b.vm.Interrupt("context cancelled")
+			interrupt("context cancelled")
 		case <-done:
 		}
 	}()

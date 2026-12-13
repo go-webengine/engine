@@ -100,10 +100,17 @@ func (b *binder) swRegister(scriptArg string) goja.Value {
 	reg.swb = newWorkerBinder(swOpt, b.deadman, root)
 	reg.installServiceWorkerGlobals()
 
+	// Published before runRethrow, not after: the session watchdog
+	// (session.go) looks up b.currentServiceWorker() to interrupt a
+	// runaway SW script, and that must also cover the SW's own top-level
+	// script run below, not just its later lifecycle/fetch dispatches.
+	b.setServiceWorker(reg)
+
 	if err := reg.swb.runRethrow(src, abs); err != nil {
 		// reject on b's own vm/promise, never reg.swb's — mixing goja.Value
 		// objects across two *goja.Runtime instances panics ("illegal
 		// runtime transition of an Object").
+		b.setServiceWorker(nil)
 		_ = reject(b.vm.NewGoError(err))
 		return b.vm.ToValue(promise)
 	}
@@ -111,7 +118,6 @@ func (b *binder) swRegister(scriptArg string) goja.Value {
 	reg.dispatchLifecycle("install")
 	reg.dispatchLifecycle("activate")
 	reg.activated = true
-	b.serviceWorker = reg
 
 	regObj := b.vm.NewObject()
 	regObj.Set("scope", b.opt.PageURL)
@@ -120,7 +126,7 @@ func (b *binder) swRegister(scriptArg string) goja.Value {
 	regObj.Set("active", reg.scriptURL)
 	regObj.Set("update", func(goja.FunctionCall) goja.Value { return b.resolved(goja.Undefined()) })
 	regObj.Set("unregister", func(goja.FunctionCall) goja.Value {
-		b.serviceWorker = nil
+		b.setServiceWorker(nil)
 		return b.resolved(b.vm.ToValue(true))
 	})
 	_ = resolve(regObj)
@@ -192,7 +198,7 @@ func (reg *swRegistration) dispatchLifecycle(typ string) {
 // coi-serviceworker.js's own early return for e.g. a cache-only cross-origin
 // request): unchanged no-op, same as before this feature existed.
 func (b *binder) dispatchReloadFetchEvent() {
-	reg := b.serviceWorker
+	reg := b.currentServiceWorker()
 	if reg == nil || !reg.activated {
 		return
 	}

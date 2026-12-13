@@ -415,7 +415,7 @@ func TestDispatchLifecycleWithNoListenersAllocatesNothing(t *testing.T) {
 func TestDispatchReloadFetchEventWithNoFetchListenerAllocatesNothing(t *testing.T) {
 	b := newTestWorkerBinder()
 	reg := &swRegistration{swb: b, listeners: map[string][]goja.Callable{}, activated: true}
-	b.serviceWorker = reg
+	b.setServiceWorker(reg)
 	allocs := testing.AllocsPerRun(100, func() {
 		b.dispatchReloadFetchEvent()
 	})

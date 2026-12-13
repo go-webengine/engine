@@ -125,3 +125,85 @@ func TestServiceWorkerNotRegisteredLeavesCrossOriginIsolatedFalse(t *testing.T) 
 	}
 	mustHave(t, logs, "before=false", "after=false", "hasSAB=undefined")
 }
+
+// runawaySWServer serves a page plus a ServiceWorker script whose top-level
+// body never returns — proving the session watchdog (session.go) reaches
+// into reg.swb.vm, a *goja.Runtime separate from the page's own b.vm, and
+// not just b.vm itself.
+func runawaySWServer(t *testing.T, swBody string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/page.html":
+			w.Write([]byte("<html><body>hi</body></html>"))
+		case "/runaway-sw.js":
+			w.Write([]byte(swBody))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// runSWPageExpectingPromptReturn runs script against srv with a short budget
+// and fails if Run itself does not return within a generous safety margin —
+// guarding the test itself against hanging forever if the watchdog fix
+// regresses, rather than letting a broken build wedge the test binary.
+func runSWPageExpectingPromptReturn(t *testing.T, srv *httptest.Server, script string) Result {
+	t.Helper()
+	root, err := dom.Parse(page(script))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	start := time.Now()
+	done := make(chan Result, 1)
+	go func() {
+		done <- Run(root, Options{
+			PageURL:   srv.URL + "/page.html",
+			UserAgent: "TestUA/1.0",
+			Client:    http.DefaultClient,
+			Timeout:   40 * time.Millisecond,
+		})
+	}()
+	select {
+	case res := <-done:
+		if el := time.Since(start); el > 2*time.Second {
+			t.Fatalf("watchdog did not interrupt the runaway ServiceWorker promptly, took %v", el)
+		}
+		return res
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run never returned: the ServiceWorker's own VM was not interrupted by the watchdog")
+		return Result{}
+	}
+}
+
+// TestServiceWorkerWatchdogInterruptsRunawayTopLevelScript is the watchdog
+// gap this PR closes: before the fix, b.serviceWorker was only published
+// AFTER the SW's top-level script finished running, so a script that never
+// returns (synchronously nested under swRegister, itself called from the
+// page's own script) ran on its own goja.Runtime that the session watchdog
+// never touched, and Run would hang forever past its own Options.Timeout.
+func TestServiceWorkerWatchdogInterruptsRunawayTopLevelScript(t *testing.T) {
+	srv := runawaySWServer(t, `while (true) {}`)
+	res := runSWPageExpectingPromptReturn(t, srv, `
+		navigator.serviceWorker.register('/runaway-sw.js');
+	`)
+	if res.ScriptsFailed < 1 {
+		t.Fatalf("expected the page script to fail once its own budget/interrupt propagates, got %+v", res)
+	}
+}
+
+// TestServiceWorkerWatchdogInterruptsRunawayLifecycleListener covers the
+// same gap one layer down: an "install" listener that never returns runs via
+// dispatchLifecycle -> reg.swb.callSafely, again on reg.swb.vm, not b.vm.
+func TestServiceWorkerWatchdogInterruptsRunawayLifecycleListener(t *testing.T) {
+	srv := runawaySWServer(t, `
+		self.addEventListener('install', function(e) {
+			while (true) {}
+		});
+	`)
+	runSWPageExpectingPromptReturn(t, srv, `
+		navigator.serviceWorker.register('/runaway-sw.js');
+	`)
+}
