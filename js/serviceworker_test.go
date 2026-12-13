@@ -207,3 +207,27 @@ func TestServiceWorkerWatchdogInterruptsRunawayLifecycleListener(t *testing.T) {
 		navigator.serviceWorker.register('/runaway-sw.js');
 	`)
 }
+
+// TestServiceWorkerWatchdogInterruptsSecondRunawayListener covers the gap the
+// above two tests, each exercising only ONE runaway callback, could not: the
+// watchdog's own timer (session.go) fires exactly ONCE. dispatchLifecycle
+// (serviceworker.go) calls callSafely once per listener in a loop with no
+// b.expired() check between iterations, so a first listener whose own
+// callSafely clears the already-fired interrupt (ClearInterrupt, js.go) could
+// leave nothing armed for a second runaway listener dispatched right after
+// it, on the same budget. Both "install" and "activate" listeners here run
+// away, so without callSafely's own expired()-re-arm (js.go) the second one
+// would hang with the budget already spent and no interrupt left to catch it.
+func TestServiceWorkerWatchdogInterruptsSecondRunawayListener(t *testing.T) {
+	srv := runawaySWServer(t, `
+		self.addEventListener('install', function(e) {
+			while (true) {}
+		});
+		self.addEventListener('activate', function(e) {
+			while (true) {}
+		});
+	`)
+	runSWPageExpectingPromptReturn(t, srv, `
+		navigator.serviceWorker.register('/runaway-sw.js');
+	`)
+}

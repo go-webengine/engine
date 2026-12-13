@@ -317,6 +317,13 @@ func (b *binder) runRethrow(src, name string) error {
 	if b.opt.Ctx.Err() != nil {
 		b.vm.Interrupt("context cancelled")
 	}
+	// Same re-arm as callSafely (js.go) for the wall-clock budget: a
+	// ServiceWorker's own top-level script runs through this path, and the
+	// watchdog's one-shot interrupt may already have fired and been cleared
+	// by an earlier entry into this VM before the budget actually ran out.
+	if b.expired() {
+		b.vm.Interrupt("script budget exceeded")
+	}
 	_, err = b.vm.RunProgram(prog)
 	return err
 }
