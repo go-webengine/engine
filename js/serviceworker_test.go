@@ -232,3 +232,34 @@ func TestServiceWorkerWatchdogInterruptsSecondRunawayListener(t *testing.T) {
 		navigator.serviceWorker.register('/runaway-sw.js');
 	`)
 }
+
+// TestServiceWorkerWatchdogInterruptsSecondRunawayFetchListener is the same
+// gap as the above, one dispatch loop over: dispatchReloadFetchEvent
+// (serviceworker.go) has its own copy of the pre-call b.expired() check, in
+// its own loop over "fetch" listeners, independent of dispatchLifecycle's.
+// Two runaway "fetch" listeners, triggered by location.reload() after a
+// normal (non-runaway) install/activate, prove that loop's own check is
+// load-bearing: without it, the first listener's callSafely would clear the
+// already-fired interrupt and leave the second one to hang unbounded on the
+// same spent budget.
+func TestServiceWorkerWatchdogInterruptsSecondRunawayFetchListener(t *testing.T) {
+	srv := runawaySWServer(t, `
+		self.addEventListener('install', function(e) {
+			self.skipWaiting();
+		});
+		self.addEventListener('activate', function(e) {
+			self.clients.claim();
+		});
+		self.addEventListener('fetch', function(e) {
+			while (true) {}
+		});
+		self.addEventListener('fetch', function(e) {
+			while (true) {}
+		});
+	`)
+	runSWPageExpectingPromptReturn(t, srv, `
+		navigator.serviceWorker.register('/runaway-sw.js').then(function(reg) {
+			location.reload();
+		});
+	`)
+}
