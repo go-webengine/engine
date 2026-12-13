@@ -101,7 +101,10 @@ func (b *binder) swRegister(scriptArg string) goja.Value {
 	reg.installServiceWorkerGlobals()
 
 	if err := reg.swb.runRethrow(src, abs); err != nil {
-		_ = reject(reg.swb.vm.NewGoError(err))
+		// reject on b's own vm/promise, never reg.swb's — mixing goja.Value
+		// objects across two *goja.Runtime instances panics ("illegal
+		// runtime transition of an Object").
+		_ = reject(b.vm.NewGoError(err))
 		return b.vm.ToValue(promise)
 	}
 

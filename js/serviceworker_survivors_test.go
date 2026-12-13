@@ -1,0 +1,299 @@
+// Copyright (c) the go-webengine/engine authors.
+// SPDX-License-Identifier: BSD-3-Clause
+
+package js
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/dop251/goja"
+)
+
+// swServerWithPaths serves exactly the given path->body script map; any other
+// path (in particular /page.html, which runSWPage never actually fetches —
+// the page itself comes from dom.Parse, not HTTP) 404s. Used by every test
+// below that needs a specific, narrow ServiceWorker script body rather than
+// the full coi-serviceworker-shaped one in coiSWServer (serviceworker_test.go).
+func swServerWithPaths(t *testing.T, scripts map[string]string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if body, ok := scripts[r.URL.Path]; ok {
+			w.Write([]byte(body))
+			return
+		}
+		w.WriteHeader(404)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// --- swRegister: fetchScript/runRethrow failure paths (serviceworker.go:81,103) ---
+
+func TestServiceWorkerRegisterRejectsWhenScriptFetch404s(t *testing.T) {
+	srv := swServerWithPaths(t, map[string]string{})
+	_, logs, res := runSWPage(t, srv, `
+		navigator.serviceWorker.register('/missing.js').then(function(reg) {
+			console.log('registered');
+		}, function(err) {
+			console.log('register-failed');
+		});
+	`)
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v logs=%v", res, logs)
+	}
+	mustHave(t, logs, "register-failed")
+	if has(logs, "registered") {
+		t.Fatalf("should not have registered on a 404 script: %v", logs)
+	}
+}
+
+func TestServiceWorkerRegisterRejectsWhenScriptThrows(t *testing.T) {
+	srv := swServerWithPaths(t, map[string]string{
+		"/sw-throw.js": `throw new Error('boom');`,
+	})
+	_, logs, res := runSWPage(t, srv, `
+		navigator.serviceWorker.register('/sw-throw.js').then(function(reg) {
+			console.log('registered');
+		}, function(err) {
+			console.log('register-failed');
+		});
+	`)
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v logs=%v", res, logs)
+	}
+	mustHave(t, logs, "register-failed")
+	if has(logs, "registered") {
+		t.Fatalf("should not have registered a script that throws: %v", logs)
+	}
+}
+
+// --- dispatchLifecycle with real listeners present (serviceworker.go:172) ---
+
+func TestServiceWorkerInstallAndActivateListenersRun(t *testing.T) {
+	srv := swServerWithPaths(t, map[string]string{
+		"/sw-lifecycle.js": `
+			self.addEventListener('install', function(e) {
+				console.log('sw-installed');
+				self.skipWaiting();
+			});
+			self.addEventListener('activate', function(e) {
+				console.log('sw-activated');
+				self.clients.claim();
+			});
+		`,
+	})
+	_, logs, res := runSWPage(t, srv, `
+		navigator.serviceWorker.register('/sw-lifecycle.js').then(function(reg) {
+			console.log('registered');
+		});
+	`)
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v logs=%v", res, logs)
+	}
+	mustHave(t, logs, "sw-installed", "sw-activated", "registered")
+}
+
+// --- dispatchReloadFetchEvent guards (serviceworker.go:197,219,226,230,235,238) ---
+
+func TestServiceWorkerActivatedWithoutFetchListenerLeavesCrossOriginIsolatedFalse(t *testing.T) {
+	srv := swServerWithPaths(t, map[string]string{
+		"/sw-no-fetch.js": `
+			self.addEventListener('install', function(e) { self.skipWaiting(); });
+			self.addEventListener('activate', function(e) { self.clients.claim(); });
+		`,
+	})
+	_, logs, res := runSWPage(t, srv, `
+		navigator.serviceWorker.register('/sw-no-fetch.js').then(function(reg) {
+			console.log('registered');
+			location.reload();
+			console.log('after=' + window.crossOriginIsolated);
+		});
+	`)
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v logs=%v", res, logs)
+	}
+	mustHave(t, logs, "registered", "after=false")
+}
+
+func TestServiceWorkerFetchListenerThatNeverRespondsLeavesCrossOriginIsolatedFalse(t *testing.T) {
+	srv := swServerWithPaths(t, map[string]string{
+		"/sw-no-respond.js": `
+			self.addEventListener('fetch', function(e) {
+				// deliberately never calls e.respondWith
+			});
+		`,
+	})
+	_, logs, res := runSWPage(t, srv, `
+		navigator.serviceWorker.register('/sw-no-respond.js').then(function(reg) {
+			location.reload();
+			console.log('after=' + window.crossOriginIsolated);
+		});
+	`)
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v logs=%v", res, logs)
+	}
+	mustHave(t, logs, "after=false")
+}
+
+func TestServiceWorkerRespondWithRejectedPromiseLeavesCrossOriginIsolatedFalse(t *testing.T) {
+	srv := swServerWithPaths(t, map[string]string{
+		"/sw-reject.js": `
+			self.addEventListener('fetch', function(e) {
+				e.respondWith(Promise.reject(new Error('nope')));
+			});
+		`,
+	})
+	_, logs, res := runSWPage(t, srv, `
+		navigator.serviceWorker.register('/sw-reject.js').then(function(reg) {
+			location.reload();
+			console.log('after=' + window.crossOriginIsolated);
+		});
+	`)
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v logs=%v", res, logs)
+	}
+	mustHave(t, logs, "after=false")
+}
+
+func TestServiceWorkerRespondWithNonObjectLeavesCrossOriginIsolatedFalse(t *testing.T) {
+	srv := swServerWithPaths(t, map[string]string{
+		"/sw-string.js": `
+			self.addEventListener('fetch', function(e) {
+				e.respondWith(Promise.resolve('not-a-response-object'));
+			});
+		`,
+	})
+	_, logs, res := runSWPage(t, srv, `
+		navigator.serviceWorker.register('/sw-string.js').then(function(reg) {
+			location.reload();
+			console.log('after=' + window.crossOriginIsolated);
+		});
+	`)
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v logs=%v", res, logs)
+	}
+	mustHave(t, logs, "after=false")
+}
+
+func TestServiceWorkerResponseMissingCOEPLeavesCrossOriginIsolatedFalse(t *testing.T) {
+	srv := swServerWithPaths(t, map[string]string{
+		"/sw-partial-headers.js": `
+			self.addEventListener('fetch', function(e) {
+				e.respondWith(Promise.resolve(new Response('', {
+					headers: { 'Cross-Origin-Opener-Policy': 'same-origin' }
+				})));
+			});
+		`,
+	})
+	_, logs, res := runSWPage(t, srv, `
+		navigator.serviceWorker.register('/sw-partial-headers.js').then(function(reg) {
+			location.reload();
+			console.log('after=' + window.crossOriginIsolated);
+		});
+	`)
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v logs=%v", res, logs)
+	}
+	mustHave(t, logs, "after=false")
+}
+
+func TestServiceWorkerSecondReloadWhenAlreadyIsolatedStaysTrue(t *testing.T) {
+	srv := swServerWithPaths(t, map[string]string{
+		"/sw-coi.js": `
+			self.addEventListener('fetch', function(e) {
+				e.respondWith(Promise.resolve(new Response('', {
+					headers: {
+						'Cross-Origin-Opener-Policy': 'same-origin',
+						'Cross-Origin-Embedder-Policy': 'require-corp'
+					}
+				})));
+			});
+		`,
+	})
+	_, logs, res := runSWPage(t, srv, `
+		navigator.serviceWorker.register('/sw-coi.js').then(function(reg) {
+			location.reload();
+			console.log('after1=' + window.crossOriginIsolated);
+			location.reload();
+			console.log('after2=' + window.crossOriginIsolated);
+			console.log('hasSAB=' + (typeof SharedArrayBuffer));
+		});
+	`)
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v logs=%v", res, logs)
+	}
+	mustHave(t, logs, "after1=true", "after2=true", "hasSAB=function")
+}
+
+// --- headerFromResponseObject edge cases (serviceworker.go:258,262,266) ---
+
+func newTestWorkerBinder() *binder {
+	return newWorkerBinder(Options{}, time.Now().Add(time.Minute), nil)
+}
+
+func TestHeaderFromResponseObjectNonObjectHeaders(t *testing.T) {
+	b := newTestWorkerBinder()
+	respObj := b.vm.NewObject()
+	respObj.Set("headers", "not-an-object")
+	if got := headerFromResponseObject(b, respObj, "X-Test"); got != "" {
+		t.Fatalf("got %q, want empty", got)
+	}
+}
+
+func TestHeaderFromResponseObjectGetNotCallable(t *testing.T) {
+	b := newTestWorkerBinder()
+	respObj := b.vm.NewObject()
+	hdrs := b.vm.NewObject()
+	hdrs.Set("get", "not-a-function")
+	respObj.Set("headers", hdrs)
+	if got := headerFromResponseObject(b, respObj, "X-Test"); got != "" {
+		t.Fatalf("got %q, want empty", got)
+	}
+}
+
+func TestHeaderFromResponseObjectGetReturnsNull(t *testing.T) {
+	b := newTestWorkerBinder()
+	respObj := b.vm.NewObject()
+	hdrs := b.vm.NewObject()
+	hdrs.Set("get", func(goja.FunctionCall) goja.Value { return goja.Null() })
+	respObj.Set("headers", hdrs)
+	if got := headerFromResponseObject(b, respObj, "X-Test"); got != "" {
+		t.Fatalf("got %q, want empty", got)
+	}
+}
+
+func TestHeaderFromResponseObjectGetReturnsValue(t *testing.T) {
+	b := newTestWorkerBinder()
+	respObj := b.vm.NewObject()
+	hdrs := b.vm.NewObject()
+	hdrs.Set("get", func(goja.FunctionCall) goja.Value { return b.vm.ToValue("same-origin") })
+	respObj.Set("headers", hdrs)
+	if got := headerFromResponseObject(b, respObj, "X-Test"); got != "same-origin" {
+		t.Fatalf("got %q, want same-origin", got)
+	}
+}
+
+// --- crossOriginIsolatedFromHeaderValues (serviceworker.go:281) ---
+
+func TestCrossOriginIsolatedFromHeaderValues(t *testing.T) {
+	cases := []struct {
+		coop, coep string
+		want       bool
+	}{
+		{"same-origin", "require-corp", true},
+		{"same-origin", "credentialless", true},
+		{"same-origin", "unsafe-none", false},
+		{"same-origin-allow-popups", "require-corp", false},
+		{"", "require-corp", false},
+		{"same-origin", "", false},
+		{" Same-Origin ", " Require-Corp ", true},
+	}
+	for _, c := range cases {
+		if got := crossOriginIsolatedFromHeaderValues(c.coop, c.coep); got != c.want {
+			t.Errorf("coop=%q coep=%q: got %v want %v", c.coop, c.coep, got, c.want)
+		}
+	}
+}
