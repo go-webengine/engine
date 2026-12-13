@@ -1,6 +1,6 @@
 module github.com/go-webengine/engine
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/dop251/goja v0.0.0-20261121162556-79d6ad37b976

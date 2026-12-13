@@ -37,7 +37,14 @@ env:
   # floor to go>=1.27.4 — confirmed the SAME commit (d19afd4) went from
   # green (2026-11-10) to red (2026-11-11, 2026-11-12) with zero code
   # change, ruling out anything in this repo as the cause.
-  GO_VERSION: "1.27.4"
+  # Bumped 2026-12-13 to go1.27.5: GO-2026-7037/7038/7039/7049/7051/7052's
+  # STDLIB side is "fixed in v1.27.5" per the vulndb, and vuln.yml resolves
+  # its toolchain from go.mod's `go` directive (go-version-file: go.mod), so
+  # this line and go.mod must move together (PR #271's precedent). NOTE:
+  # GO-2026-7051/7052 also trace through golang.org/x/net v0.62.0, whose OWN
+  # fix (v0.64.0) is a separate dependency bump this change does not make —
+  # vulngate still flags those two after this commit, confirmed locally.
+  GO_VERSION: "1.27.5"
 
 jobs:
   test:
