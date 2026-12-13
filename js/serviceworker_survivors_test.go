@@ -96,6 +96,73 @@ func TestServiceWorkerInstallAndActivateListenersRun(t *testing.T) {
 	mustHave(t, logs, "sw-installed", "sw-activated", "registered")
 }
 
+// --- dispatchReloadFetchEvent nil/not-yet-activated guard (serviceworker.go:196) ---
+
+// dispatchReloadFetchEventRecovering calls dispatchReloadFetchEvent and turns
+// any panic into a normal t.Fatalf failure: a nil reg (no ServiceWorker ever
+// registered) must stay the unchanged no-op reload always was, never crash
+// navigation — "fail closed", same contract headerFromResponseObjectRecovering
+// (below) asserts for its own guards.
+func dispatchReloadFetchEventRecovering(t *testing.T, b *binder) {
+	t.Helper()
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("dispatchReloadFetchEvent panicked (%v): reg==nil must stay a no-op, never crash", r)
+		}
+	}()
+	b.dispatchReloadFetchEvent()
+}
+
+func TestDispatchReloadFetchEventNilRegistrationIsNoop(t *testing.T) {
+	b := newTestWorkerBinder()
+	b.serviceWorker = nil
+	dispatchReloadFetchEventRecovering(t, b)
+	if b.opt.CrossOriginIsolated {
+		t.Fatalf("CrossOriginIsolated became true with no ServiceWorker registered at all")
+	}
+}
+
+// TestDispatchReloadFetchEventNotYetActivatedIsNoop constructs a
+// swRegistration directly with activated:false and a real "fetch" listener
+// that, if ever run, flips crossOriginIsolated via genuine COOP/COEP headers
+// — the same path TestServiceWorkerFetchInterceptionMakesCrossOriginIsolatedTrue
+// (serviceworker_test.go) exercises end-to-end once activated. Removing the
+// !reg.activated half of serviceworker.go:196's guard lets that listener run
+// here too, which this test's own assertion catches directly.
+func TestDispatchReloadFetchEventNotYetActivatedIsNoop(t *testing.T) {
+	b := newTestWorkerBinder()
+	swb := newTestWorkerBinder()
+	v, err := swb.vm.RunString(`(function (e) {
+		e.respondWith(Promise.resolve({
+			headers: {
+				get: function (name) {
+					if (name === 'Cross-Origin-Opener-Policy') { return 'same-origin'; }
+					if (name === 'Cross-Origin-Embedder-Policy') { return 'require-corp'; }
+					return null;
+				}
+			}
+		}));
+	})`)
+	if err != nil {
+		t.Fatalf("compiling fetch listener: %v", err)
+	}
+	fn, ok := goja.AssertFunction(v)
+	if !ok {
+		t.Fatalf("fetch listener is not callable")
+	}
+	b.serviceWorker = &swRegistration{
+		swb:       swb,
+		activated: false,
+		listeners: map[string][]goja.Callable{"fetch": {fn}},
+	}
+
+	dispatchReloadFetchEventRecovering(t, b)
+
+	if b.opt.CrossOriginIsolated {
+		t.Fatalf("CrossOriginIsolated became true via a registration not yet activated")
+	}
+}
+
 // --- dispatchReloadFetchEvent guards (serviceworker.go:197,219,226,230,235,238) ---
 
 func TestServiceWorkerActivatedWithoutFetchListenerLeavesCrossOriginIsolatedFalse(t *testing.T) {
