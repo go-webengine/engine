@@ -21,10 +21,12 @@ import (
 // beginPath/moveTo/lineTo/arc/rect/fill/fillRect/fillStyle/clearRect, and
 // several WebGL-support feature-detection paths call
 // canvas.getContext("webgl") first and must get null back — not a thrown
-// TypeError — to fall through gracefully. Deliberately NOT here, no
-// confirmed trigger yet: stroke()/strokeStyle, gradients/patterns,
-// drawImage, getImageData/putImageData/toDataURL, save/restore, transforms
-// (translate/scale/rotate), and text.
+// TypeError — to fall through gracefully. createImageData/putImageData
+// were added once go-widgets/webcanvas's own pixel-blit path (its real
+// caller, playground.wasmcontainers.github.io) surfaced the confirmed
+// trigger. Still deliberately NOT here, no confirmed trigger yet:
+// stroke()/strokeStyle, gradients/patterns, drawImage, getImageData,
+// toDataURL, save/restore, transforms (translate/scale/rotate), and text.
 func (b *binder) defineCanvas(o *goja.Object, n *dom.Node) {
 	b.accessor(o, "width",
 		func() goja.Value { return b.vm.ToValue(canvasWidth(n)) },
@@ -176,7 +178,96 @@ func (b *binder) newCanvas2D(n *dom.Node) *goja.Object {
 			}
 		})
 	b.accessor(ctx, "canvas", func() goja.Value { return b.wrap(n) }, nil)
+
+	// createImageData/putImageData: the confirmed real trigger is
+	// go-widgets/webcanvas's own blit path (run_js.go's MountWith/Put),
+	// which allocates one ImageData up front and repeatedly fills+pushes it
+	// — so only the (width, height) constructor form and the offset/
+	// dirty-rect putImageData form it actually calls are implemented here,
+	// per this file's own "deliberately not here, no confirmed trigger yet"
+	// discipline above.
+	ctx.Set("createImageData", func(call goja.FunctionCall) goja.Value {
+		w := int(call.Argument(0).ToInteger())
+		h := int(call.Argument(1).ToInteger())
+		if w <= 0 || h <= 0 {
+			panic(b.vm.NewTypeError("createImageData: width and height must be positive"))
+		}
+		return b.newImageData(w, h, make([]byte, w*h*4))
+	})
+	ctx.Set("putImageData", func(call goja.FunctionCall) goja.Value {
+		imgData, ok := call.Argument(0).(*goja.Object)
+		if !ok {
+			return goja.Undefined()
+		}
+		srcW := int(imgData.Get("width").ToInteger())
+		srcH := int(imgData.Get("height").ToInteger())
+		src, ok := b.viewMutableBytes(imgData.Get("data"))
+		if !ok || srcW <= 0 || srcH <= 0 {
+			return goja.Undefined()
+		}
+		dx := int(call.Argument(1).ToInteger())
+		dy := int(call.Argument(2).ToInteger())
+		dirtyX, dirtyY, dirtyW, dirtyH := 0, 0, srcW, srcH
+		if len(call.Arguments) >= 7 {
+			dirtyX = int(call.Argument(3).ToInteger())
+			dirtyY = int(call.Argument(4).ToInteger())
+			dirtyW = int(call.Argument(5).ToInteger())
+			dirtyH = int(call.Argument(6).ToInteger())
+		}
+		putCanvasImageData(n, src, srcW, srcH, dx, dy, dirtyX, dirtyY, dirtyW, dirtyH)
+		return goja.Undefined()
+	})
 	return ctx
+}
+
+// newImageData builds an ImageData (HTML Standard, Canvas 2D §4.12.5.4):
+// readonly width/height plus a data Uint8ClampedArray view over data — a
+// genuine TypedArray backed by a real ArrayBuffer, so a guest's raw
+// CopyBytesToJS byte-writes into it (as go-widgets/webcanvas's own alloc
+// path does) land exactly where putImageData will later read them back
+// from via viewMutableBytes.
+func (b *binder) newImageData(w, h int, data []byte) *goja.Object {
+	obj := b.vm.NewObject()
+	obj.Set("data", b.newUint8ClampedArray(data))
+	b.accessor(obj, "width", func() goja.Value { return b.vm.ToValue(w) }, nil)
+	b.accessor(obj, "height", func() goja.Value { return b.vm.ToValue(h) }, nil)
+	return obj
+}
+
+// putCanvasImageData is putImageData's pixel copy: src (srcW x srcH, RGBA8)
+// is written byte-for-byte (Canvas 2D's putImageData replaces, it never
+// composites) into the canvas's own pixel buffer at (dx,dy), restricted to
+// the dirty rect [dirtyX,dirtyY,dirtyX+dirtyW,dirtyY+dirtyH) within src and
+// clamped to both the source and the canvas's own bounds — the same
+// clamping shape as clearCanvasRect above.
+func putCanvasImageData(n *dom.Node, src []byte, srcW, srcH, dx, dy, dirtyX, dirtyY, dirtyW, dirtyH int) {
+	x0, y0 := clampInt(float64(dirtyX), 0, srcW), clampInt(float64(dirtyY), 0, srcH)
+	x1, y1 := clampInt(float64(dirtyX+dirtyW), 0, srcW), clampInt(float64(dirtyY+dirtyH), 0, srcH)
+	if x1 <= x0 || y1 <= y0 {
+		return
+	}
+	w, h := canvasWidth(n), canvasHeight(n)
+	if w <= 0 || h <= 0 {
+		return
+	}
+	if len(n.CanvasPixels) != w*h*4 {
+		n.CanvasPixels = make([]byte, w*h*4)
+		n.CanvasW, n.CanvasH = w, h
+	}
+	cx0, cy0 := clampInt(float64(dx+x0), 0, w), clampInt(float64(dy+y0), 0, h)
+	cx1, cy1 := clampInt(float64(dx+x1), 0, w), clampInt(float64(dy+y1), 0, h)
+	if cx1 <= cx0 || cy1 <= cy0 {
+		return
+	}
+	srcStride, dstStride := srcW*4, w*4
+	rowBytes := (cx1 - cx0) * 4
+	for row := cy0; row < cy1; row++ {
+		srow := row - dy
+		scol0 := cx0 - dx
+		srcOff := srow*srcStride + scol0*4
+		dstOff := row*dstStride + cx0*4
+		copy(n.CanvasPixels[dstOff:dstOff+rowBytes], src[srcOff:srcOff+rowBytes])
+	}
 }
 
 // painterRGBA converts this engine's own 8-bit colour type to painter's

@@ -144,6 +144,7 @@ func (w *jsWorker) installWorkerGlobals() {
 	// being added here, the same bar installCrypto's own fix was held to.
 	wb.installEncoding(g)
 	wb.installNet(g)
+	wb.installCaches(g)
 	wb.installURL(g)
 	wb.installURLSearchParams(g)
 	wb.installIntl(g)

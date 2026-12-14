@@ -267,6 +267,18 @@ type binder struct {
 	// runs only scripts injected since the previous pass (in document order),
 	// never re-running a script.
 	executed map[*dom.Node]bool
+	// coiReloadRequested is set by dispatchReloadFetchEvent (serviceworker.go)
+	// the one time a location.reload()-triggered fetch interception newly
+	// flips CrossOriginIsolated to true. A real browser's reload is a genuine
+	// second navigation: the page's own top-level script runs again, this
+	// time observing crossOriginIsolated already true (the whole point of the
+	// coi-serviceworker polyfill pattern this engine's reload() stands in
+	// for). This engine performs no real navigation, so runScripts replays
+	// every <script> once in its place — the cheapest stand-in that still
+	// lets that pattern's second pass actually happen, and self-limiting: it
+	// can only ever be set once, since CrossOriginIsolated can only flip
+	// true once (dispatchReloadFetchEvent's own "nothing to flip" check).
+	coiReloadRequested bool
 	// currentScript is the <script> element synchronously executing right now
 	// (nil between scripts, during callbacks/timers, and during module-bundle
 	// execution — matching the real document.currentScript spec: non-null only
@@ -411,6 +423,34 @@ type binder struct {
 	swMu          sync.Mutex
 	serviceWorker *swRegistration
 
+	// swContainer is the navigator.serviceWorker object newServiceWorkerContainer
+	// built (window.go sets it once, at navigator construction) — kept so
+	// claimController (serviceworker.go) can flip its "controller" property
+	// later, from inside a *different* binder's (the SW's own) closure.
+	// swContainerListeners holds every navigator.serviceWorker.addEventListener
+	// registration the page's own script made, keyed by event type. The only
+	// type this feature ever dispatches is "controllerchange" — same
+	// hand-rolled-map rationale as swRegistration.listeners (serviceworker.go).
+	// swController is nil until self.clients.claim() (claimController) flips
+	// it to the claiming registration — read back only for the
+	// already-controlled no-op/idempotency check.
+	swContainer          *goja.Object
+	swContainerListeners map[string][]goja.Callable
+	swController         *swRegistration
+
+	// cacheData is the real Cache Storage state cacheStore's own delegation
+	// (mirroring wasmRT's rootBinder delegation above) returns a pointer to —
+	// only ever populated on the ROOT binder, lazily, the first time any
+	// binder (page or worker/ServiceWorker) touches caches. cacheLock is the
+	// real mutex cacheMu's own delegation returns, same rationale as
+	// logLock/wasmInstantiateLock above: Cache Storage is per-origin, shared
+	// between a page and every ServiceWorker it registers (sw.js's own
+	// activate/fetch handlers run on a different binder, swRegister's own
+	// swb, than the page that registered it), and worker/SW goroutines run
+	// concurrently with the page's own. See cachestorage.go.
+	cacheData *jsCacheData
+	cacheLock sync.Mutex
+
 	// ownedSharedBuffers holds every ArrayBuffer-classed object THIS binder's
 	// own VM registered in the package-level sharedBufferRegistry (atomics.go)
 	// — its own `new SharedArrayBuffer(n)` calls, and every one reconstructed
@@ -518,49 +558,59 @@ func Run(root *dom.Node, opt Options) Result {
 // runScripts executes every not-yet-run <script> in document order, honouring
 // the budget. A script runs at most once across the whole session, so calling
 // this again after the DOM gains new <script> elements runs only those new ones
-// (a ResourceLoader-style injected-script chain), in document order.
+// (a ResourceLoader-style injected-script chain), in document order. The one
+// exception is a coiReloadRequested replay (see its own doc comment): once per
+// session, finishing a normal pass clean (no cap/deadline cutoff) can trigger
+// one more pass over every <script>, from the top.
 func (b *binder) runScripts(res *Result) {
 	if b.executed == nil {
 		b.executed = map[*dom.Node]bool{}
 	}
-	for _, s := range collectScripts(b.root) {
-		if b.executed[s.node] {
-			continue
-		}
-		if res.ScriptsRun+res.ScriptsFailed >= maxScripts {
-			if !b.scriptsCapWarned {
-				b.scriptsCapWarned = true
-				b.logf("script cap reached (%d): remaining <script> elements this render will not run", maxScripts)
+	for {
+		for _, s := range collectScripts(b.root) {
+			if b.executed[s.node] {
+				continue
 			}
+			if res.ScriptsRun+res.ScriptsFailed >= maxScripts {
+				if !b.scriptsCapWarned {
+					b.scriptsCapWarned = true
+					b.logf("script cap reached (%d): remaining <script> elements this render will not run", maxScripts)
+				}
+				return
+			}
+			if b.expired() {
+				return
+			}
+			b.executed[s.node] = true
+			src, ok := b.scriptSource(s)
+			if !ok {
+				// A real browser fires "error" on the <script> element itself when
+				// fetching its src fails (404, network error, …), distinct from a
+				// runtime exception during execution (which still fires "load" on
+				// the element — see below — reporting the exception separately via
+				// window's own error event instead). Dynamically-injected script
+				// loaders (webpack/Turbopack's own chunk-loading helper, confirmed
+				// load-bearing live on react.dev) set onerror/onload on the element
+				// specifically to detect this outcome; without it, a failed fetch
+				// left their loading promise pending forever.
+				b.dispatch(s.node, "error", b.newEvent("error"))
+				continue
+			}
+			b.currentScript = s.node
+			ok = b.execute(src, s.name)
+			b.currentScript = nil
+			b.dispatch(s.node, "load", b.newEvent("load"))
+			if ok {
+				res.ScriptsRun++
+			} else {
+				res.ScriptsFailed++
+			}
+		}
+		if !b.coiReloadRequested {
 			return
 		}
-		if b.expired() {
-			return
-		}
-		b.executed[s.node] = true
-		src, ok := b.scriptSource(s)
-		if !ok {
-			// A real browser fires "error" on the <script> element itself when
-			// fetching its src fails (404, network error, …), distinct from a
-			// runtime exception during execution (which still fires "load" on
-			// the element — see below — reporting the exception separately via
-			// window's own error event instead). Dynamically-injected script
-			// loaders (webpack/Turbopack's own chunk-loading helper, confirmed
-			// load-bearing live on react.dev) set onerror/onload on the element
-			// specifically to detect this outcome; without it, a failed fetch
-			// left their loading promise pending forever.
-			b.dispatch(s.node, "error", b.newEvent("error"))
-			continue
-		}
-		b.currentScript = s.node
-		ok = b.execute(src, s.name)
-		b.currentScript = nil
-		b.dispatch(s.node, "load", b.newEvent("load"))
-		if ok {
-			res.ScriptsRun++
-		} else {
-			res.ScriptsFailed++
-		}
+		b.coiReloadRequested = false
+		b.executed = map[*dom.Node]bool{}
 	}
 }
 

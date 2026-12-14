@@ -20,6 +20,12 @@ import (
 type swRegistration struct {
 	scriptURL string
 	swb       *binder
+	// page is the binder running the registering page's own script — distinct
+	// from swb (the SW's own dedicated global-scope binder) exactly the way
+	// swRegister's own doc comment distinguishes them. Needed so
+	// self.clients.claim(), a closure that only ever sees swb, can still
+	// reach back into the PAGE's navigator.serviceWorker (claimController).
+	page *binder
 	// listeners holds every self.addEventListener(type, fn) registration the
 	// SW's own top-level script made, keyed by event type — deliberately a
 	// small, hand-rolled map rather than the generic DOM listener/dispatch
@@ -40,14 +46,26 @@ type swRegistration struct {
 	// as if both had been called.
 	skipWaitingCalled bool
 	clientsClaimed    bool
+	// selfRegistration is self.registration (ServiceWorkerGlobalScope's own
+	// view of its registration), built on swb's runtime — never b.vm's
+	// regObj (swRegister's own doc comment on why those two can't mix).
+	// Needed because real SW scripts (go-wasmcontainers' sw.js included)
+	// read self.registration.scope to resolve shell asset URLs and
+	// self.registration.active to decide whether to skipWaiting() on a
+	// first-ever install.
+	selfRegistration *goja.Object
 }
 
 // newServiceWorkerContainer builds navigator.serviceWorker (Service Workers
 // §6). register() is the only method the coi-serviceworker polyfill pattern
-// this feature targets actually calls; ready/controller are present as
-// reasonable, best-effort stand-ins so a script that merely reads them
-// (rather than depending on real multi-page controller semantics) does not
-// see "undefined is not an object".
+// this feature targets actually calls; ready is a reasonable, best-effort
+// stand-in so a script that merely reads it does not see "undefined is not
+// an object". controller and addEventListener are real, if minimal: the
+// polyfill pattern's OWN fallback path — register().then(() =>
+// navigator.serviceWorker.addEventListener("controllerchange", () =>
+// location.reload())) when .controller isn't already set — depends on both
+// genuinely working (see claimController's own doc comment for the other
+// half of this mechanism).
 func (b *binder) newServiceWorkerContainer() goja.Value {
 	o := b.vm.NewObject()
 	o.Set("register", func(call goja.FunctionCall) goja.Value {
@@ -55,8 +73,47 @@ func (b *binder) newServiceWorkerContainer() goja.Value {
 	})
 	o.Set("ready", b.resolved(goja.Undefined()))
 	o.Set("controller", goja.Null())
-	o.Set("addEventListener", func(goja.FunctionCall) goja.Value { return goja.Undefined() })
+	o.Set("addEventListener", func(call goja.FunctionCall) goja.Value {
+		typ := call.Argument(0).String()
+		if fn, ok := goja.AssertFunction(call.Argument(1)); ok {
+			if b.swContainerListeners == nil {
+				b.swContainerListeners = map[string][]goja.Callable{}
+			}
+			b.swContainerListeners[typ] = append(b.swContainerListeners[typ], fn)
+		}
+		return goja.Undefined()
+	})
+	b.swContainer = o
 	return o
+}
+
+// claimController implements self.clients.claim()'s page-visible half (the
+// other half is clientsClaimed, set by the closure that calls this):
+// navigator.serviceWorker.controller flips from null to this registration's
+// own URL (the same stand-in level swRegister's own regObj.active already
+// uses: a bare scriptURL, not a full ServiceWorker object), and every
+// "controllerchange" listener the page registered fires once. This is the
+// real-browser mechanism the coi-serviceworker pattern (and the
+// go-wasmcontainers sw.js this feature was built against) depends on to
+// eventually call location.reload() once a SW actually controls the page —
+// previously missing entirely (controller was hardcoded goja.Null() forever,
+// addEventListener a pure no-op), which left that pattern's fallback branch
+// permanently dead. Idempotent: a second claim() call (or one on an
+// already-controlled page) is a no-op, matching the real spec's own
+// "controllerchange fires at most once per new controller" behavior.
+func (b *binder) claimController(reg *swRegistration) {
+	if b.swContainer == nil || b.swController == reg {
+		return
+	}
+	b.swController = reg
+	b.swContainer.Set("controller", reg.scriptURL)
+	for _, fn := range b.swContainerListeners["controllerchange"] {
+		// See dispatchLifecycle's own comment on this same check (above).
+		if b.expired() {
+			return
+		}
+		b.callSafely(fn, goja.Undefined(), b.vm.NewObject())
+	}
 }
 
 // swRegister implements navigator.serviceWorker.register(url): fetches and
@@ -95,6 +152,7 @@ func (b *binder) swRegister(scriptArg string) goja.Value {
 
 	reg := &swRegistration{
 		scriptURL: abs,
+		page:      b,
 		listeners: map[string][]goja.Callable{},
 	}
 	reg.swb = newWorkerBinder(swOpt, b.deadman, root)
@@ -116,6 +174,10 @@ func (b *binder) swRegister(scriptArg string) goja.Value {
 	}
 
 	reg.dispatchLifecycle("install")
+	// Real spec: "active" is set as part of the activate step, once install
+	// has fully resolved — matches regObj.active below, just on swb's own
+	// runtime (self.registration, not the page's navigator.serviceWorker).
+	reg.selfRegistration.Set("active", reg.scriptURL)
 	reg.dispatchLifecycle("activate")
 	reg.activated = true
 
@@ -152,6 +214,32 @@ func (reg *swRegistration) installServiceWorkerGlobals() {
 	}
 	g.Set("console", swb.newConsole())
 	swb.installNet(g)
+	swb.installCaches(g)
+	swb.installURL(g)
+	// location (WorkerLocation): reuses the same newLocation() worker.go's
+	// installWorkerGlobals does (worker.go:169) — it only reads
+	// swb.opt.PageURL, which swRegister already set to the SW's own
+	// resolved script URL (serviceworker.go:143), so self.location.origin
+	// is the SW's own origin, matching the spec.
+	g.Set("location", swb.newLocation())
+	// self.registration (ServiceWorkerRegistration): same stand-in level as
+	// swRegister's own regObj (a bare scriptURL for "active", never a full
+	// ServiceWorker object) but built on swb's OWN runtime, since a
+	// goja.Object can't cross *goja.Runtime instances. active starts null —
+	// real-spec-accurate for an install with no previously-active worker —
+	// and swRegister flips it to reg.scriptURL once install completes.
+	regObj := swb.vm.NewObject()
+	regObj.Set("scope", swb.opt.PageURL)
+	regObj.Set("installing", goja.Null())
+	regObj.Set("waiting", goja.Null())
+	regObj.Set("active", goja.Null())
+	regObj.Set("update", func(goja.FunctionCall) goja.Value { return swb.resolved(goja.Undefined()) })
+	regObj.Set("unregister", func(goja.FunctionCall) goja.Value {
+		reg.page.setServiceWorker(nil)
+		return swb.resolved(swb.vm.ToValue(true))
+	})
+	reg.selfRegistration = regObj
+	g.Set("registration", regObj)
 	g.Set("addEventListener", func(call goja.FunctionCall) goja.Value {
 		typ := call.Argument(0).String()
 		if fn, ok := goja.AssertFunction(call.Argument(1)); ok {
@@ -166,6 +254,7 @@ func (reg *swRegistration) installServiceWorkerGlobals() {
 	clients := swb.vm.NewObject()
 	clients.Set("claim", func(goja.FunctionCall) goja.Value {
 		reg.clientsClaimed = true
+		reg.page.claimController(reg)
 		return swb.resolved(goja.Undefined())
 	})
 	g.Set("clients", clients)
@@ -266,6 +355,10 @@ func (b *binder) dispatchReloadFetchEvent() {
 	g.Set("crossOriginIsolated", true)
 	b.installSharedArrayBuffer(g)
 	b.installAtomics(g)
+	// See coiReloadRequested's own doc comment (js.go): this engine performs
+	// no real second navigation, so runScripts replays the page's <script>
+	// elements once in its place, now observing crossOriginIsolated true.
+	b.coiReloadRequested = true
 }
 
 // headerFromResponseObject reads one header off a Response-shaped

@@ -154,6 +154,154 @@ func TestCanvasFillStyleRoundTrips(t *testing.T) {
 	mustHave(t, logs, "initial=#000000", "after=#ff0000", "unchanged=#ff0000")
 }
 
+// TestCanvasCreateImageDataShapeAndZeroInit checks the ImageData constructor
+// form go-widgets/webcanvas's own blit path calls: width/height reflect what
+// was asked for, and the backing buffer starts fully zeroed (transparent
+// black), per the Canvas 2D §4.12.5.4 ImageData algorithm.
+func TestCanvasCreateImageDataShapeAndZeroInit(t *testing.T) {
+	_, logs, res := runJS(t, canvasPage(`
+		var ctx = document.getElementById('c').getContext('2d');
+		var img = ctx.createImageData(3, 2);
+		console.log('shape=' + img.width + 'x' + img.height);
+		console.log('len=' + img.data.length);
+		var allZero = true;
+		for (var i = 0; i < img.data.length; i++) {
+			if (img.data[i] !== 0) allZero = false;
+		}
+		console.log('allZero=' + allZero);
+	`))
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v logs=%v", res, logs)
+	}
+	mustHave(t, logs, "shape=3x2", "len=24", "allZero=true")
+}
+
+// TestCanvasPutImageDataFullFrame checks the whole-frame call shape
+// (go-widgets/webcanvas's canvasTarget.Put with no dirty-rect arguments):
+// every byte of the ImageData lands at the matching canvas pixel.
+func TestCanvasPutImageDataFullFrame(t *testing.T) {
+	root, _, res := runJS(t, canvasPage(`
+		var c = document.getElementById('c');
+		c.width = 2; c.height = 2;
+		var ctx = c.getContext('2d');
+		var img = ctx.createImageData(2, 2);
+		for (var i = 0; i < img.data.length; i += 4) {
+			img.data[i] = 10; img.data[i+1] = 20; img.data[i+2] = 30; img.data[i+3] = 255;
+		}
+		ctx.putImageData(img, 0, 0);
+	`))
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v", res)
+	}
+	n := byID(root, "c")
+	if len(n.CanvasPixels) != 2*2*4 {
+		t.Fatalf("CanvasPixels len = %d, want %d", len(n.CanvasPixels), 2*2*4)
+	}
+	for i := 0; i < len(n.CanvasPixels); i += 4 {
+		r, g, b, a := n.CanvasPixels[i], n.CanvasPixels[i+1], n.CanvasPixels[i+2], n.CanvasPixels[i+3]
+		if r != 10 || g != 20 || b != 30 || a != 255 {
+			t.Fatalf("pixel %d = (%d,%d,%d,%d), want (10,20,30,255)", i/4, r, g, b, a)
+		}
+	}
+}
+
+// TestCanvasPutImageDataDirtyRect checks the 7-argument form (dirtyX, dirtyY,
+// dirtyWidth, dirtyHeight): only the dirty sub-rect of the source, offset
+// into the canvas at (dx,dy), is copied — pixels outside it stay untouched.
+func TestCanvasPutImageDataDirtyRect(t *testing.T) {
+	root, _, res := runJS(t, canvasPage(`
+		var c = document.getElementById('c');
+		c.width = 4; c.height = 4;
+		var ctx = c.getContext('2d');
+		var img = ctx.createImageData(4, 4);
+		for (var i = 0; i < img.data.length; i += 4) {
+			img.data[i] = 99; img.data[i+3] = 255;
+		}
+		// Only copy the single pixel at source (1,1) to canvas (1,1).
+		ctx.putImageData(img, 0, 0, 1, 1, 1, 1);
+	`))
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v", res)
+	}
+	n := byID(root, "c")
+	at := func(x, y int) (byte, byte) {
+		i := (y*n.CanvasW + x) * 4
+		return n.CanvasPixels[i], n.CanvasPixels[i+3]
+	}
+	if r, a := at(1, 1); r != 99 || a != 255 {
+		t.Fatalf("pixel (1,1) = (r=%d,a=%d), want (99,255)", r, a)
+	}
+	if r, a := at(0, 0); r != 0 || a != 0 {
+		t.Fatalf("pixel (0,0) = (r=%d,a=%d), want (0,0) untouched", r, a)
+	}
+}
+
+// TestCanvasPutImageDataClampsAtCanvasEdge checks an offset that would push
+// part of the source past the canvas's own bounds: the in-bounds portion is
+// still written, and nothing panics or writes out of range.
+func TestCanvasPutImageDataClampsAtCanvasEdge(t *testing.T) {
+	root, _, res := runJS(t, canvasPage(`
+		var c = document.getElementById('c');
+		c.width = 2; c.height = 2;
+		var ctx = c.getContext('2d');
+		var img = ctx.createImageData(2, 2);
+		for (var i = 0; i < img.data.length; i += 4) {
+			img.data[i] = 7; img.data[i+3] = 255;
+		}
+		ctx.putImageData(img, 1, 1);
+	`))
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v", res)
+	}
+	n := byID(root, "c")
+	at := func(x, y int) (byte, byte) {
+		i := (y*n.CanvasW + x) * 4
+		return n.CanvasPixels[i], n.CanvasPixels[i+3]
+	}
+	if r, a := at(1, 1); r != 7 || a != 255 {
+		t.Fatalf("pixel (1,1) = (r=%d,a=%d), want (7,255)", r, a)
+	}
+	if r, a := at(0, 0); r != 0 || a != 0 {
+		t.Fatalf("pixel (0,0) = (r=%d,a=%d), want (0,0) untouched", r, a)
+	}
+}
+
+// TestCanvasPutImageDataUndefinedArgumentDoesNotPanic is putImageData's own
+// defensive type-assertion path: a caller passing something other than a
+// real ImageData object must be a silent no-op, never a panic that would
+// take down the whole script.
+func TestCanvasPutImageDataUndefinedArgumentDoesNotPanic(t *testing.T) {
+	_, _, res := runJS(t, canvasPage(`
+		var ctx = document.getElementById('c').getContext('2d');
+		ctx.putImageData(undefined, 0, 0);
+		ctx.putImageData(null, 0, 0);
+		ctx.putImageData(42, 0, 0);
+		console.log('ok');
+	`))
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v", res)
+	}
+}
+
+// TestCanvasCreateImageDataNonPositiveSizeThrows checks the constructor's
+// own guard: the HTML Standard requires a thrown exception for a
+// non-positive width/height, not a crash or a silently empty buffer.
+func TestCanvasCreateImageDataNonPositiveSizeThrows(t *testing.T) {
+	_, logs, res := runJS(t, canvasPage(`
+		var ctx = document.getElementById('c').getContext('2d');
+		try {
+			ctx.createImageData(0, 5);
+			console.log('threw=false');
+		} catch (e) {
+			console.log('threw=true');
+		}
+	`))
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v logs=%v", res, logs)
+	}
+	mustHave(t, logs, "threw=true")
+}
+
 // TestCanvasResizeClearsPixels is the HTML Standard's own §4.12.5 behaviour:
 // setting width/height discards whatever was drawn.
 func TestCanvasResizeClearsPixels(t *testing.T) {
