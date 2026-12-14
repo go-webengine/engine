@@ -114,12 +114,21 @@ func Begin(root *dom.Node, opt Options) *Session {
 
 	// One watchdog for the whole session: interrupt a runaway script once the
 	// budget is spent or the caller's context is cancelled. Stopped by Close.
-	timer := time.AfterFunc(opt.Timeout, func() { b.vm.Interrupt("script budget exceeded") })
+	// Also interrupts a registered ServiceWorker's own VM (a separate
+	// *goja.Runtime from b.vm, see serviceworker.go) — without this, a
+	// runaway SW script or listener would never be interrupted at all.
+	interrupt := func(reason string) {
+		b.vm.Interrupt(reason)
+		if reg := b.currentServiceWorker(); reg != nil {
+			reg.swb.vm.Interrupt(reason)
+		}
+	}
+	timer := time.AfterFunc(opt.Timeout, func() { interrupt("script budget exceeded") })
 	done := make(chan struct{})
 	go func() {
 		select {
 		case <-opt.Ctx.Done():
-			b.vm.Interrupt("context cancelled")
+			interrupt("context cancelled")
 		case <-done:
 		}
 	}()
@@ -293,6 +302,19 @@ func (s *Session) Done() (value interface{}, ok bool) {
 // to know when to stop WITHOUT running another script first (expired() is
 // otherwise only ever checked from inside an already-running JS path).
 func (s *Session) Expired() bool { return s.b.expired() }
+
+// CrossOriginIsolated reports whether script execution changed this page's
+// cross-origin-isolated status after it was seeded from the real response
+// headers (Options.CrossOriginIsolated, set by engine.crossOriginIsolatedFromHeaders
+// before Begin). The one real path that flips it mid-session is a registered
+// ServiceWorker's own "fetch" handler injecting Cross-Origin-Opener-Policy/
+// Cross-Origin-Embedder-Policy on a navigation its handler intercepts —
+// exactly the coi-serviceworker polyfill's own mechanism (register, then
+// location.reload() once active) — see serviceworker.go. The caller
+// (engine.renderCoreStaged) folds this back onto Document.CrossOriginIsolated
+// post-settle, mirroring doc.Title's own re-derivation from dom.Title(doc.Root)
+// right beside it.
+func (s *Session) CrossOriginIsolated() bool { return s.b.opt.CrossOriginIsolated }
 
 // Eval runs code in this session's JS runtime and returns its value,
 // converted to a plain Go value via goja's Export (string, float64, bool,

@@ -395,6 +395,22 @@ type binder struct {
 	// Worker, making drainWorkerInboxes and stopWorkers true no-ops for them.
 	workers []*jsWorker
 
+	// serviceWorker is this page's single navigator.serviceWorker
+	// registration (see serviceworker.go), nil until
+	// navigator.serviceWorker.register() is called. Scoped deliberately to
+	// "at most one, same-origin, controlling this page" — the
+	// coi-serviceworker polyfill pattern this feature targets never
+	// registers more than one SW per page — not the full multi-registration/
+	// multi-scope model a real browser implements.
+	//
+	// swMu guards serviceWorker: swRegister/unregister write it from the
+	// goroutine running this page's own script, while the session watchdog
+	// (session.go) reads it from its own timer/ctx-cancellation goroutines
+	// to also interrupt the registration's VM — the one field here read
+	// from a goroutine other than the one running b's script.
+	swMu          sync.Mutex
+	serviceWorker *swRegistration
+
 	// ownedSharedBuffers holds every ArrayBuffer-classed object THIS binder's
 	// own VM registered in the package-level sharedBufferRegistry (atomics.go)
 	// — its own `new SharedArrayBuffer(n)` calls, and every one reconstructed
@@ -729,6 +745,22 @@ func (b *binder) logMu() *sync.Mutex {
 		return b.rootBinder.logMu()
 	}
 	return &b.logLock
+}
+
+// setServiceWorker stores b's navigator.serviceWorker registration (or nil,
+// to unregister) under swMu — see its doc comment on the field itself.
+func (b *binder) setServiceWorker(reg *swRegistration) {
+	b.swMu.Lock()
+	b.serviceWorker = reg
+	b.swMu.Unlock()
+}
+
+// currentServiceWorker reads b's navigator.serviceWorker registration under
+// swMu — see its doc comment on the field itself.
+func (b *binder) currentServiceWorker() *swRegistration {
+	b.swMu.Lock()
+	defer b.swMu.Unlock()
+	return b.serviceWorker
 }
 
 // emitLog is the one path to Options.Log every caller in this package goes

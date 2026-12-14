@@ -371,7 +371,18 @@ func (b *binder) newLocation() goja.Value {
 	}
 	o.Set("assign", navigate)
 	o.Set("replace", navigate)
-	o.Set("reload", func(goja.FunctionCall) goja.Value { return goja.Undefined() })
+	// reload(): a real navigation this single-document settle does not
+	// perform, EXCEPT for the one case a registered ServiceWorker's own
+	// "fetch" listener can genuinely observe and act on — see
+	// dispatchReloadFetchEvent (serviceworker.go), which is exactly the
+	// coi-serviceworker polyfill's own mechanism (register, then
+	// location.reload() once active, so its fetch handler can inject
+	// COOP/COEP on the reloaded navigation). No SW registered, or its
+	// listener does not intercept: unchanged no-op, same as before.
+	o.Set("reload", func(goja.FunctionCall) goja.Value {
+		b.dispatchReloadFetchEvent()
+		return goja.Undefined()
+	})
 	o.Set("toString", func(goja.FunctionCall) goja.Value { return b.vm.ToValue(b.opt.PageURL) })
 	return o
 }
@@ -414,6 +425,10 @@ func (b *binder) newNavigator() goja.Value {
 	o.Set("javaEnabled", func(goja.FunctionCall) goja.Value { return b.vm.ToValue(false) })
 	o.Set("sendBeacon", func(goja.FunctionCall) goja.Value { return b.vm.ToValue(false) })
 	o.Set("storage", b.newStorageManager())
+	// serviceWorker (Service Workers §6, navigator.serviceWorker): see
+	// serviceworker.go — unconditionally present, same as Worker, not gated
+	// by a new Options field.
+	o.Set("serviceWorker", b.newServiceWorkerContainer())
 	if b.opt.EnableWebGPU {
 		o.Set("gpu", b.newGPU())
 	}
