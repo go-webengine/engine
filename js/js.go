@@ -154,6 +154,14 @@ const DefaultTimeout = 5 * time.Second
 const (
 	maxScripts   = 200
 	maxTimerJobs = 2000
+
+	// maxCOIReloadPasses bounds runScripts' own coiReloadRequested replay (see
+	// its doc comment above and coiReloadRequested's in js.go): real pages
+	// only ever trigger it once per session (dispatchReloadFetchEvent's own
+	// b.opt.CrossOriginIsolated guard, serviceworker.go, prevents a second
+	// real trigger), so this is a backstop against the field ever being left
+	// set across passes, not a limit expected to be hit in practice.
+	maxCOIReloadPasses = 1
 )
 
 // Result reports what a Run did (used by tests and by the engine's logging).
@@ -566,6 +574,7 @@ func (b *binder) runScripts(res *Result) {
 	if b.executed == nil {
 		b.executed = map[*dom.Node]bool{}
 	}
+	passes := 0
 	for {
 		for _, s := range collectScripts(b.root) {
 			if b.executed[s.node] {
@@ -607,6 +616,11 @@ func (b *binder) runScripts(res *Result) {
 			}
 		}
 		if !b.coiReloadRequested {
+			return
+		}
+		passes++
+		if passes > maxCOIReloadPasses {
+			b.logf("coi reload replay cap reached (%d): runScripts will not replay again", maxCOIReloadPasses)
 			return
 		}
 		b.coiReloadRequested = false

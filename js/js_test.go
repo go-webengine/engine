@@ -2424,3 +2424,49 @@ func TestMutationObserverAttributeFilterImpliesAttributes(t *testing.T) {
 	`))
 	mustHave(t, logs, "fired=true")
 }
+
+// TestRunScriptsCOIReloadReplayCapBoundsRepeatedRequest covers
+// maxCOIReloadPasses (js.go): a real page only ever sets coiReloadRequested
+// once (dispatchReloadFetchEvent's own CrossOriginIsolated guard,
+// serviceworker.go), but runScripts' own replay loop must not trust that —
+// it bounds the replay itself. This test drives a script that sets
+// coiReloadRequested true on every pass (via a test-only global installed on
+// sess.b.vm before RunInitialScripts, using the white-box access this
+// same-package test has to Session.b), so an unbounded replay would run
+// forever; a correct cap stops after maxCOIReloadPasses+1 total passes and
+// logs the cap warning.
+func TestRunScriptsCOIReloadReplayCapBoundsRepeatedRequest(t *testing.T) {
+	root, err := dom.Parse(page(`console.log('pass'); __forceCOIReload();`))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	var logs []string
+	sess := Begin(root, Options{
+		PageURL:   testURL,
+		UserAgent: "TestUA/1.0",
+		Client:    http.DefaultClient,
+		Timeout:   3 * time.Second,
+		Log:       func(s string) { logs = append(logs, s) },
+	})
+	defer sess.Close()
+	sess.b.vm.GlobalObject().Set("__forceCOIReload", func() {
+		sess.b.coiReloadRequested = true
+	})
+	sess.RunInitialScripts()
+	res := sess.Result()
+
+	wantPasses := maxCOIReloadPasses + 1
+	gotPasses := 0
+	for _, l := range logs {
+		if strings.Contains(l, "pass") {
+			gotPasses++
+		}
+	}
+	if gotPasses != wantPasses {
+		t.Fatalf("script ran %d pass(es), want %d (maxCOIReloadPasses=%d); logs=%v", gotPasses, wantPasses, maxCOIReloadPasses, logs)
+	}
+	if res.ScriptsRun != wantPasses {
+		t.Fatalf("ScriptsRun=%d, want %d", res.ScriptsRun, wantPasses)
+	}
+	mustHave(t, logs, "coi reload replay cap reached")
+}

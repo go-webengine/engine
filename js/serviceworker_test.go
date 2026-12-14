@@ -6,6 +6,7 @@ package js
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -307,6 +308,63 @@ func TestServiceWorkerScopeHasLocationAndURL(t *testing.T) {
 		"href="+srv.URL+"/runaway-sw.js",
 		"resolved="+srv.URL+"/other.json",
 	)
+}
+
+// TestServiceWorkerControllerChangeFiresOnceAcrossRepeatedClaim covers
+// claimController's own b.swController == reg guard (serviceworker.go:105):
+// per its own doc comment, a second clients.claim() call on an
+// already-controlled page must be a no-op, so a page's controllerchange
+// listener fires exactly once even though the SW's activate handler here
+// calls clients.claim() twice.
+func TestServiceWorkerControllerChangeFiresOnceAcrossRepeatedClaim(t *testing.T) {
+	srv := runawaySWServer(t, `
+		self.addEventListener('activate', function(e) {
+			self.clients.claim();
+			self.clients.claim();
+		});
+	`)
+	_, logs, res := runSWPage(t, srv, `
+		navigator.serviceWorker.addEventListener('controllerchange', function() {
+			console.log('controllerchange-fired');
+		});
+		navigator.serviceWorker.register('/runaway-sw.js').then(function(reg) {
+			console.log('controller=' + navigator.serviceWorker.controller);
+		});
+	`)
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v logs=%v", res, logs)
+	}
+	count := 0
+	for _, l := range logs {
+		if strings.Contains(l, "controllerchange-fired") {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("controllerchange fired %d times, want exactly 1 (clients.claim() must be idempotent); logs=%v", count, logs)
+	}
+	mustHave(t, logs, "controller="+srv.URL+"/runaway-sw.js")
+}
+
+// TestServiceWorkerWatchdogInterruptsSecondRunawayControllerChangeListener is
+// claimController's own copy (serviceworker.go:110-114) of the same
+// dispatch-loop gap TestServiceWorkerWatchdogInterruptsSecondRunawayListener
+// and TestServiceWorkerWatchdogInterruptsSecondRunawayFetchListener each cover
+// for their own loops: without claimController's own pre-call b.expired()
+// check, a first runaway controllerchange listener's callSafely would clear
+// the already-fired interrupt and leave a second runaway one to hang
+// unbounded on the same spent budget.
+func TestServiceWorkerWatchdogInterruptsSecondRunawayControllerChangeListener(t *testing.T) {
+	srv := runawaySWServer(t, `
+		self.addEventListener('activate', function(e) {
+			self.clients.claim();
+		});
+	`)
+	runSWPageExpectingPromptReturn(t, srv, `
+		navigator.serviceWorker.addEventListener('controllerchange', function() { while (true) {} });
+		navigator.serviceWorker.addEventListener('controllerchange', function() { while (true) {} });
+		navigator.serviceWorker.register('/runaway-sw.js');
+	`)
 }
 
 // TestServiceWorkerWatchdogInterruptsSecondRunawayFetchListener is the same
