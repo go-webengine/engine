@@ -100,9 +100,10 @@ type measureKey struct {
 	weight int
 	italic bool
 	// features is the caller's extra Shape features (see Measure), joined
-	// with a separator a tag cannot contain, so two different feature
-	// requests never collide into the same cache entry — a bare field of
-	// type []string cannot be a map key at all.
+	// with a separator. Every tag is exactly four characters, so two
+	// different feature requests never collide into the same cache entry,
+	// even when a tag contains the separator — a bare field of type
+	// []string cannot be a map key at all.
 	features string
 }
 

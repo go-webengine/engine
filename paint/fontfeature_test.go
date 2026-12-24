@@ -20,12 +20,12 @@ import (
 // "font-variant-numeric"/"font-feature-settings" cases and
 // css.Style.ActiveFontFeatures). This specific font file's GSUB table has no
 // "lnum"/"onum" (lining-nums/oldstyle-nums — the figures the original report
-// was about), but does have "pnum" (proportional-nums) and "tnum"
-// (tabular-nums), each with its own glyphs and advance widths distinct from
-// the font's default digits, which is what this test proves end to end: the
-// CSS parsing and the Shape plumbing are generic OpenType feature-tag
-// plumbing, so lining-nums/oldstyle-nums work the same way once a font that
-// defines those two tags is used.
+// was about), but does have "pnum" (proportional-nums), whose digits have
+// other advance widths than the font's default ones, and "tnum"
+// (tabular-nums), whose digits are as wide as the default ones. The CSS
+// parsing and the Shape plumbing are generic OpenType feature-tag plumbing,
+// so lining-nums/oldstyle-nums work the same way once a font that defines
+// those two tags is used.
 func ebGaramondFamily(t *testing.T) (*Fonts, css.FontFamily) {
 	t.Helper()
 	data, err := os.ReadFile("testdata/ebgaramond-regular.ttf")
@@ -70,7 +70,7 @@ func TestFontVariantNumericChangesMeasuredWidth(t *testing.T) {
 
 // TestStyleActiveFontFeaturesDrivesMeasure exercises the exact path a real
 // page takes: a Style with font-variant-numeric: proportional-nums parsed by
-// css/parse.go (see TestParseFontVariantNumeric in css/parse_test.go for the
+// css/parse.go (see TestApplyFontVariantNumeric in css/parse_test.go for the
 // parsing side) produces the same tag list Measure must be called with for
 // layout and paint to agree on width — this is that agreement, checked
 // against the real font rather than a fake Measurer.

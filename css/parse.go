@@ -2275,15 +2275,14 @@ func parseFontFeatureSettings(v string) (out []FontFeature, ok bool) {
 	}
 	for _, part := range splitTopLevelCommas(v) {
 		part = strings.TrimSpace(part)
-		if part == "" || (part[0] != '"' && part[0] != '\'') {
-			return nil, false
-		}
-		tag, rest, closed := strings.Cut(part[1:], part[:1])
-		if !closed || !isFeatureTag(tag) {
+		// The value is "" when part does not start with a string, and "" is
+		// not a tag.
+		tag, end, _ := ParseString(part)
+		if !isFeatureTag(tag) {
 			return nil, false
 		}
 		on := true
-		switch rest = strings.ToLower(strings.TrimSpace(rest)); rest {
+		switch rest := strings.ToLower(strings.TrimSpace(part[end:])); rest {
 		case "", "on":
 		case "off":
 			on = false

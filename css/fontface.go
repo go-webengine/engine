@@ -227,13 +227,16 @@ func formatHint(entry string) string {
 }
 
 // splitTopLevelCommas splits on commas that are not inside parentheses or a
-// quoted string — src entries carry both.
+// quoted string — src entries carry both. An escaped character is never a
+// delimiter.
 func splitTopLevelCommas(v string) []string {
 	var out []string
 	depth, quote, start := 0, byte(0), 0
 	for i := 0; i < len(v); i++ {
 		c := v[i]
 		switch {
+		case c == '\\':
+			i++
 		case quote != 0:
 			if c == quote {
 				quote = 0

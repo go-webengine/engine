@@ -913,6 +913,28 @@ func TestParseFontFeatureSettingsWantsAQuote(t *testing.T) {
 	}
 }
 
+// TestFontFeatureSettingsTagIsACSSString: a tag is a CSS string, so its escapes
+// are decoded, an escaped quote does not end it, and the end of the value
+// closes it (CSS Syntax 3 §4.3.5, §4.3.7).
+func TestFontFeatureSettingsTagIsACSSString(t *testing.T) {
+	for in, want := range map[string][]FontFeature{
+		`"ss\30 1" 0, "\6c num"`: {{Tag: "ss01"}, {Tag: "lnum", On: true}},
+		`"a\"bc" off, "d\,ef"`:   {{Tag: `a"bc`}, {Tag: "d,ef", On: true}},
+		`"lnum`:                  {{Tag: "lnum", On: true}},
+	} {
+		decls := ParseDeclarations("font-feature-settings: " + in)
+		if len(decls) != 1 {
+			t.Errorf("%s: %d declarations, want 1", in, len(decls))
+			continue
+		}
+		s := initialStyle()
+		s.apply(decls[0], 16, nil)
+		if !slices.Equal(s.FontFeatureSettings, want) {
+			t.Errorf("font-feature-settings:%s = %v, want %v", in, s.FontFeatureSettings, want)
+		}
+	}
+}
+
 // TestApplyFontFeatureSettings covers font-feature-settings' own raw
 // tag/on-off syntax (CSS Fonts 4 §6.12), case-sensitive unlike every other
 // property apply matches on, since OpenType feature tags are case-sensitive.
@@ -946,7 +968,7 @@ func TestApplyFontFeatureSettings(t *testing.T) {
 	for _, bad := range []string{
 		``, `"pnum",`, `,"pnum"`, `"pnum", , "lnum"`, // empty entries
 		`pnum`, `"pnum", unquoted`, `normal, "pnum"`, // not a string
-		`"lnum`, `"pnum", 'lnum"`, // unterminated
+		`"pnum", 'lnum"`,                                           // an unterminated string of five characters
 		`"num"`, `"toolong5"`, `"é12"`, "\"a\tbc\"", "\"ab\x7fc\"", // not four characters of U+0020–007E
 		`"frac" bogus`, `"frac" 1.5`, `"frac" 1 1`, `"frac" on off`, // not one integer, on or off
 		`"lnum" -1`, `"lnum" -99999999999999999999`, // negative

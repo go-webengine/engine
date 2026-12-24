@@ -1569,7 +1569,7 @@ func (s *Style) Bold() bool { return s.FontWeight >= 600 }
 // ActiveFontFeatures returns the OpenType GSUB feature tags this style's
 // font-variant-numeric and font-feature-settings together request, ready to
 // pass straight to opentype.Face.Shape alongside requiredLigatureFeature.
-// Per CSS Fonts 4 §7.2 ("Interaction with font-feature-settings"),
+// Per CSS Fonts 4 §7.2 ("Feature and variation precedence"),
 // font-variant-* values apply first and font-feature-settings applies last
 // and wins on conflict: a tag font-feature-settings turns off (an explicit
 // 0 or "off") is dropped even when font-variant-numeric would otherwise
