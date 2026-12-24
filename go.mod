@@ -6,17 +6,17 @@ require (
 	github.com/dop251/goja v0.0.0-20261121162556-79d6ad37b976
 	github.com/evanw/esbuild v0.28.2
 	github.com/go-browserhttp/browserhttp v0.2.0
-	github.com/go-gfx/gfx v0.37.0
+	github.com/go-gfx/gfx v0.41.0
 	github.com/go-gfx/oksvg v0.4.0
 	github.com/go-gfx/wgsl v0.4.0
-	github.com/go-images/images v0.1.1-0.20261026203936-4ac989d310a1
+	github.com/go-images/images v0.3.0
 	github.com/go-macos/metal v0.8.0
 	github.com/go-opentype/fonts v0.14.0
-	github.com/go-opentype/opentype v0.21.1
-	github.com/go-pdfkit/pdfkit v0.21.0
-	github.com/go-pdfkit/reader v0.9.0
+	github.com/go-opentype/opentype v0.22.0
+	github.com/go-pdfkit/pdfkit v0.28.0
+	github.com/go-pdfkit/reader v0.17.0
 	github.com/go-webengine/esbuildsandbox v0.1.0
-	github.com/go-widgets/painter v0.16.0
+	github.com/go-widgets/painter v0.17.1
 	github.com/srwiley/rasterx v0.0.0-20220730225603-2ab79fcdd4ef
 	github.com/tetratelabs/wazero v1.12.0
 	golang.org/x/image v0.47.0
@@ -25,7 +25,7 @@ require (
 )
 
 require (
-	github.com/andybalholm/brotli v1.2.8 // indirect
+	github.com/andybalholm/brotli v1.3.0 // indirect
 	github.com/breml/rootcerts v0.3.7 // indirect
 	github.com/dlclark/regexp2/v2 v2.13.3 // indirect
 	github.com/dsnet/compress v0.0.2-0.20230904184137-39efe44ab707 // indirect
