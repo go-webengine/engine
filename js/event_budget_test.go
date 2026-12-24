@@ -117,6 +117,40 @@ func TestLateEventTimers(t *testing.T) {
 	})
 }
 
+// TestLateServiceWorkerListeners: once the budget is spent no listener is
+// called at all. An interrupt would not do: it stops script, not a native
+// function, which these listeners are.
+func TestLateServiceWorkerListeners(t *testing.T) {
+	srv := runawaySWServer(t, `
+		self.addEventListener('activate', console.log.bind(console, 'T:activate'));
+		self.addEventListener('fetch', console.log.bind(console, 'T:fetch'));`)
+	sess, _, logs := budgetSession(t, page(`
+		navigator.serviceWorker.addEventListener('controllerchange', console.log.bind(console, 'T:controllerchange'));
+		navigator.serviceWorker.register('/runaway-sw.js');`),
+		Options{Timeout: time.Minute, PageURL: srv.URL + "/page.html", Client: http.DefaultClient})
+	reg := sess.b.currentServiceWorker()
+	if reg == nil {
+		t.Fatalf("no ServiceWorker registered; logs=%v", *logs)
+	}
+	dispatch := func() {
+		sess.b.fireControllerChange()
+		sess.b.dispatchReloadFetchEvent()
+		if err := sess.b.inServiceWorker(reg.swb, func() error {
+			reg.dispatchLifecycle("activate")
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const arg = " [object Object]"
+	want := []string{"activate" + arg, "controllerchange" + arg, "fetch" + arg, "activate" + arg}
+	dispatch()
+	wantSWLogs(t, *logs, want...)
+	spend(sess)
+	dispatch()
+	wantSWLogs(t, *logs, want...)
+}
+
 // TestEventNearDeadline: an event that arrives just before the page's budget
 // ends is not cut short by it.
 func TestEventNearDeadline(t *testing.T) {
