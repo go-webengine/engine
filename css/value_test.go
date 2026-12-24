@@ -172,6 +172,7 @@ func TestParseFontFamilyKeepsTheNames(t *testing.T) {
 		"sans-serif":                                                      "",
 		"serif, sans-serif":                                               "",
 		`  Spectral  `:                                                    "spectral",
+		`Foo\'s, Georgia, serif`:                                          "foo's,georgia",
 	}
 	for in, want := range cases {
 		if got := parseFontFamily(in); got.Names != want {

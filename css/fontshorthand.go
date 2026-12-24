@@ -12,8 +12,10 @@ import "strings"
 //
 // into the longhands this engine models. The shorthand first resets every
 // longhand it covers, so style, weight and line-height are always emitted
-// (normal when the value omits them); font-variant and font-width are accepted
-// and dropped, the engine having no model for them. The font-size and the
+// (normal when the value omits them), and so are font-variant-numeric and
+// font-feature-settings, which the shorthand can only reset, never set.
+// small-caps and the font-width keywords are accepted and dropped, the engine
+// having no model for them. The font-size and the
 // font-family list are required: a value without both is invalid and expands
 // to nothing, as does a system-font keyword (caption, menu, …), a CSS-wide
 // keyword and anything holding var(), whose value is only known at cascade time.
@@ -78,6 +80,8 @@ scan:
 		{Property: "font-size", Value: sz, Important: important},
 		{Property: "line-height", Value: lh, Important: important},
 		{Property: "font-family", Value: family, Important: important},
+		{Property: "font-variant-numeric", Value: "normal", Important: important},
+		{Property: "font-feature-settings", Value: "normal", Important: important},
 	}
 }
 

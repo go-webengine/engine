@@ -326,7 +326,9 @@ PNGs, measured vs headless Chrome) is in [`FIDELITY.md`](FIDELITY.md) and
   agree with Chrome to within half a pixel (v0.45.12). A **variable font** (an `fvar` `wght` axis) is drawn at each
   `font-weight` the page asks for, in raster and PDF alike, and so are the
   bundled Inter and Lora regulars (v0.45.10); the **`font` shorthand** expands
-  to its longhands (v0.45.11).
+  to its longhands (v0.45.11). **`font-variant-numeric`** and
+  **`font-feature-settings`** select a font's OpenType features (`tabular-nums`,
+  `"ss01"`, …) in layout, raster and PDF alike.
 - **Tables**: automatic table layout (CSS 2.1 §17.5.2.2) — every column keeps
   at least its longest unbreakable word, percentage and fixed cell widths are
   honoured, surplus goes to the auto columns; `colspan`, `border-spacing`,

@@ -4,6 +4,7 @@
 package css
 
 import (
+	"errors"
 	"regexp"
 	"strconv"
 	"strings"
@@ -408,7 +409,7 @@ func matchBrace(s string, open int) (int, bool) {
 			continue
 		}
 		if quote != 0 {
-			if c == quote || c == '\n' {
+			if c == quote || isCSSNewline(c) {
 				quote = 0
 			}
 			continue
@@ -433,6 +434,10 @@ func matchBrace(s string, open int) (int, bool) {
 func ParseDeclarations(body string) []Declaration {
 	var out []Declaration
 	for _, chunk := range splitDeclChunks(body) {
+		// Before the trim, which would remove the newline that cut the string.
+		if hasBadString(chunk) {
+			chunk = dropBadSources(chunk)
+		}
 		chunk = strings.TrimSpace(chunk)
 		if chunk == "" {
 			continue
@@ -512,7 +517,7 @@ func splitDeclChunks(body string) []string {
 		case c == '\\':
 			i++ // an escaped quote or ';' neither ends a string nor a declaration
 		case quote != 0:
-			if c == quote || c == '\n' {
+			if c == quote || isCSSNewline(c) {
 				quote = 0 // a newline ends a (bad) string, CSS Syntax 3 §4.3.5
 			}
 		case c == '"' || c == '\'':
@@ -865,6 +870,33 @@ func (s *Style) apply(d Declaration, emRef float64, parent *Style, vw ...float64
 			s.Italic = true
 		case "normal":
 			s.Italic = false
+		}
+	case "font-variant-numeric":
+		switch lv {
+		case "unset": // unset is inherit for an inherited property
+			s.inheritProperty(d.Property, parent)
+		case "initial":
+			s.FontVariantNumeric = nil
+		default:
+			// An invalid value leaves the previous declaration in effect.
+			if tags, ok := parseFontVariantNumeric(lv); ok {
+				s.FontVariantNumeric = tags
+			}
+		}
+	case "font-feature-settings":
+		// Tags are case-sensitive OpenType identifiers (CSS Fonts 4 §6.12), so
+		// this parses the original-case v, not the lowercased lv every other
+		// case here matches on.
+		switch lv {
+		case "unset": // unset is inherit for an inherited property
+			s.inheritProperty(d.Property, parent)
+		case "initial":
+			s.FontFeatureSettings = nil
+		default:
+			// An invalid value leaves the previous declaration in effect.
+			if features, ok := parseFontFeatureSettings(v); ok {
+				s.FontFeatureSettings = features
+			}
 		}
 	case "text-decoration", "text-decoration-line":
 		// The shorthand and the longhand are treated alike: only the
@@ -1599,6 +1631,10 @@ func (s *Style) inheritProperty(prop string, parent *Style) {
 		s.Visibility = parent.Visibility
 	case "font-weight":
 		s.FontWeight = parent.FontWeight
+	case "font-variant-numeric":
+		s.FontVariantNumeric = parent.FontVariantNumeric
+	case "font-feature-settings":
+		s.FontFeatureSettings = parent.FontFeatureSettings
 	case "text-align":
 		s.TextAlign = parent.TextAlign
 	case "white-space":
@@ -2186,6 +2222,100 @@ func parseScaleNumbers(fields []string) (sx, sy float64, ok bool) {
 // space-separated transform-function list.
 func isCSSSpace(c byte) bool {
 	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+// fontVariantNumericTags maps each font-variant-numeric keyword to the
+// OpenType GSUB feature tag it requests and to the group it belongs to, per
+// CSS Fonts 4 §6.7 (https://www.w3.org/TR/css-fonts-4/):
+//
+//	normal | [ <numeric-figure-values> || <numeric-spacing-values> ||
+//	           <numeric-fraction-values> || ordinal || slashed-zero ]
+var fontVariantNumericTags = map[string]struct{ tag, group string }{
+	"lining-nums":        {"lnum", "figure"},
+	"oldstyle-nums":      {"onum", "figure"},
+	"proportional-nums":  {"pnum", "spacing"},
+	"tabular-nums":       {"tnum", "spacing"},
+	"diagonal-fractions": {"frac", "fraction"},
+	"stacked-fractions":  {"afrc", "fraction"},
+	"ordinal":            {"ordn", "ordinal"},
+	"slashed-zero":       {"zero", "slashed-zero"},
+}
+
+// parseFontVariantNumeric maps font-variant-numeric's keywords (lv already
+// lowercased) to their OpenType tags, in the order they appear; "normal" is no
+// tag. ok is false for a value outside the grammar — empty, an unknown
+// keyword, "normal" beside another keyword, or two keywords of one group
+// ("lining-nums oldstyle-nums", or the same keyword twice) — and the caller
+// must then ignore the declaration as a whole.
+func parseFontVariantNumeric(lv string) (tags []string, ok bool) {
+	if lv == "normal" {
+		return nil, true
+	}
+	seen := map[string]bool{}
+	for _, tok := range strings.Fields(lv) {
+		kw, known := fontVariantNumericTags[tok]
+		if !known || seen[kw.group] {
+			return nil, false
+		}
+		seen[kw.group] = true
+		tags = append(tags, kw.tag)
+	}
+	return tags, len(tags) > 0
+}
+
+// parseFontFeatureSettings parses font-feature-settings (CSS Fonts 4 §6.12),
+// "normal" or a comma-separated list of `"tag"` or `"tag" value` entries, into
+// raw tag/on-off pairs. v is the ORIGINAL-case value: a feature tag is a
+// case-sensitive OpenType identifier. The value is on when omitted, "on" or a
+// positive integer, and off for "off" or 0.
+//
+// ok is false when any entry is outside the grammar: no quoted tag, a tag that
+// is not four characters of U+0020–007E, a negative integer, anything else
+// after the tag. One bad entry invalidates the declaration, not just itself, so
+// the caller must then ignore it as a whole.
+func parseFontFeatureSettings(v string) (out []FontFeature, ok bool) {
+	if strings.EqualFold(v, "normal") {
+		return nil, true
+	}
+	for _, part := range splitTopLevelCommas(v) {
+		part = strings.TrimSpace(part)
+		// The value is "" when part does not start with a string, and "" is
+		// not a tag.
+		tag, end, _ := ParseString(part)
+		if !isFeatureTag(tag) {
+			return nil, false
+		}
+		on := true
+		switch rest := strings.ToLower(strings.TrimSpace(part[end:])); rest {
+		case "", "on":
+		case "off":
+			on = false
+		default:
+			// An integer too large for int is still a valid, non-zero one: on
+			// ErrRange Atoi returns the nearest int, sign included.
+			n, err := strconv.Atoi(rest)
+			if (err != nil && !errors.Is(err, strconv.ErrRange)) || n < 0 {
+				return nil, false
+			}
+			on = n != 0
+		}
+		out = append(out, FontFeature{Tag: tag, On: on})
+	}
+	return out, true
+}
+
+// isFeatureTag reports whether s can be an OpenType feature tag: exactly four
+// characters, each in U+0020–007E.
+func isFeatureTag(s string) bool {
+	if len(s) != 4 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] > 0x7e {
+			return false
+		}
+	}
+	return true
 }
 
 // parseFontFamily resolves a `font-family` declaration into the families it

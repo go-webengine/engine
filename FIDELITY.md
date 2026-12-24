@@ -30,6 +30,14 @@ them with the commands at the bottom. The measured-vs-Chrome numbers live in
 - **Size attributes** that are not finite, or beyond 32 bits (`width="Inf"`), are ignored.
 - **Not done**: the padding and borders of an *inline* replaced element still take no room in the line; `min-height` and `max-height` do not change the width of a replaced element, except where a flex row stretches it; a column flex container does not stretch one; `aspect-ratio` on a replaced element sizes its box but not the picture in it (`aspect-ratio:1;width:80px` on a 2:1 image is an 80×80 box with an 80×40 image).
 
+## 2026-12-24 — `font-variant-numeric` and `font-feature-settings` (feature, PR #460)
+
+Both properties were ignored: a page asking for proportional or tabular figures got the font's default digits. They now select OpenType features in measurement, raster painting and PDF output, so a line is laid out at the width it is painted at.
+
+- **Parsing** (CSS Fonts 4 §6.7, §6.12): one `font-variant-numeric` keyword per group; `font-feature-settings` tags of exactly four printable ASCII characters, with `on`, `off` or an integer from 0. One invalid entry makes the whole declaration invalid, and the previous value stays. Both properties inherit, and the `font` shorthand resets both to `normal`. `font-feature-settings` wins over `font-variant-numeric` for the same tag.
+- **Strings** (CSS Syntax 3 §4.3.5): for every property, a declaration with a string cut by an unescaped newline is dropped; in an `@font-face` `src`, only the source holding it is (CSS Fonts 4 §4.3.1). An escaped quote, comma or parenthesis no longer splits a `font-family`, `src` or `polygon()` list.
+- **Limits**: a feature is on or off, so a value above 1, which picks one of several alternates, only turns it on. The `font-variant` shorthand is not read. The `ch` unit measures "0" without these features. The font must define the feature: EB Garamond's regular file, used by the tests, has `pnum` and `tnum` but neither `lnum` nor `onum`.
+
 ## 2026-12-24 — a page that reloads itself through a ServiceWorker renders past its loading screen; Cache Storage; Canvas 2D `createImageData`/`putImageData`
 
 The go-wasmcontainers playground stayed on its "starting…" screen in `Engine.Render`. It uses the `coi-serviceworker` pattern: register a ServiceWorker, wait for it to control the page, reload, and start only once `crossOriginIsolated` is true. Several missing behaviours each stopped it at a different point.
