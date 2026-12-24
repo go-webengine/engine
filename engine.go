@@ -130,7 +130,9 @@ type Engine struct {
 	// samples the heap and, once growth from the stage's start exceeds this bound,
 	// cancels the stage so it falls back to the already-computed pre-script layout
 	// instead of driving the process toward OOM. Zero selects a sane default; a
-	// negative value disables the guard.
+	// negative value disables the guard. On a document from Open the guard
+	// watches until Close, but trips once: events dispatched after that are
+	// bounded by JSTimeout, not by this.
 	MaxJSHeapBytes int64
 	// MaxWasmModuleBytes bounds a single WebAssembly.compile()/instantiate()
 	// call's input module size. Zero selects the 32 MiB default — generous

@@ -72,6 +72,24 @@ jobs:
       - name: Coverage gate (ratchet floors on pure-logic packages)
         run: bash scripts/coverage-gate.sh
 
+  # The js package runs Workers, ServiceWorkers and watchdogs on goroutines of
+  # their own. The race detector needs cgo; nothing built here is shipped.
+  race:
+    name: race detector (js)
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+
+      - name: Test with the race detector
+        run: go test -race -short -timeout 20m ./js
+
   # The lighter builds a host can choose: without JavaScript
   # (webengine_nojs), without network (webengine_nonet), without embedded
   # fonts (webengine_fontsext), and all three, for js/wasm too (go-slides'

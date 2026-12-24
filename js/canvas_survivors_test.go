@@ -99,19 +99,12 @@ func TestCanvasFillRectOnZeroHeightCanvasIsNoOp(t *testing.T) {
 	}
 }
 
-// The two tests above both go through the width/height IDL property setter
-// (c.width = 0), which setCanvasDim (canvas.go:79-86) always nils
-// n.CanvasPixels for BEFORE ensure() ever runs — so "guard present: return
-// nil, buffer untouched" and "guard deleted: len(nil)=0 == w*h*4=0, make()
-// skipped" both leave CanvasPixels nil either way. That coincidence hides
-// the guard from both tests. setAttribute("width", ...) is a different,
-// genuine HTML API (js/dom.go:320-321 -> setAttr, js/dom.go:962) that only
-// writes the content attribute and fires MutationObserver bookkeeping
-// (js/mutationobserver.go:204) — it is NOT wired to setCanvasDim, so it
-// leaves an EXISTING, already-allocated CanvasPixels buffer untouched and
-// stale. That stale buffer is what distinguishes the guard from its mutant.
+// setAttribute("width", "0") clears an existing bitmap just as c.width = 0
+// does (HTML Standard §4.12.5), and drawing afterwards allocates none. For a
+// zero width, the guard itself is held by the allocation count below: with or
+// without it the bitmap ends up nil.
 
-func TestCanvasFillRectAfterSetAttributeZeroWidthLeavesStaleBufferAlone(t *testing.T) {
+func TestCanvasFillRectAfterSetAttributeZeroWidthIsNoOp(t *testing.T) {
 	root, _, res := runJS(t, canvasPage(`
 		var c = document.getElementById('c');
 		c.width = 4; c.height = 4;
@@ -126,8 +119,8 @@ func TestCanvasFillRectAfterSetAttributeZeroWidthLeavesStaleBufferAlone(t *testi
 		t.Fatalf("script failed: %+v", res)
 	}
 	n := byID(root, "c")
-	if len(n.CanvasPixels) != 4*4*4 {
-		t.Fatalf("CanvasPixels len = %d, want 64 (stale pre-resize buffer left untouched by a no-op ensure())", len(n.CanvasPixels))
+	if n.CanvasPixels != nil {
+		t.Fatalf("CanvasPixels len = %d, want nil once the width attribute is 0", len(n.CanvasPixels))
 	}
 }
 
@@ -136,7 +129,7 @@ func TestCanvasFillRectAfterSetAttributeZeroWidthLeavesStaleBufferAlone(t *testi
 // always heap-allocates a *PixelPainter struct, unconditionally, whenever
 // it's reached — even when len(n.CanvasPixels) already equals w*h*4 and the
 // make() just above it is skipped. So a canvas already sized to w=0 (no
-// resize, no stale buffer involved at all) makes the guard's own cost the
+// resize involved at all) makes the guard's own cost the
 // ONLY thing a guard-vs-no-guard comparison can differ on: guard present,
 // ensure() returns nil before ever calling NewPixelPainter (0 allocs);
 // guard removed, it falls through to the unconditional

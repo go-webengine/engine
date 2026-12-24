@@ -320,8 +320,10 @@ type binder struct {
 	// two. Set once, by the one global function install() installs when
 	// that option is set; never cleared, since a page signalling done more
 	// than once still means "done" (the FIRST signal is what matters).
+	// Session.Done converts pageDoneResult once, to pageDoneValue, and drops it.
 	pageDone       bool
 	pageDoneResult goja.Value
+	pageDoneValue  interface{}
 
 	// scrollPos holds each element's own script-set scrollTop/scrollLeft, so
 	// a script that sets one reads the same value back — this engine has no

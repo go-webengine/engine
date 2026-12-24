@@ -411,10 +411,10 @@ PNGs, measured vs headless Chrome) is in [`FIDELITY.md`](FIDELITY.md) and
   plain Array/plain Object; a function, Symbol, Date/RegExp/Map/Set, or
   ArrayBuffer/TypedArray throws, matching the real algorithm's own
   `DataCloneError` rather than silently losing the value — `SharedArrayBuffer`
-  transfer is a later milestone). The round trip is deliberately
-  synchronous/blocking rather than truly async (this engine has no
-  background event loop to deliver an async reply into), bounded by the
-  render's own wall-clock budget either way; `w.terminate()`/`self.close()`/
+  transfer is a later milestone). `postMessage` returned only once the worker
+  had handled the message; since 2026-11-08 it returns at once and the reply
+  arrives later (see below). The render's own wall-clock budget bounds it
+  either way; `w.terminate()`/`self.close()`/
   the session itself closing all stop the worker's goroutine.
 - **`Engine.EnableWorkerStreaming`** (2026-11-04): a Worker's own
   unsolicited, streamed messages (a container posting stdout for its whole
@@ -426,8 +426,8 @@ PNGs, measured vs headless Chrome) is in [`FIDELITY.md`](FIDELITY.md) and
   `EnableDoneSignal` and a large enough `JSTimeout`) or `JSTimeout` elapses
   either way — never open-ended. Confirmed needed directly by
   go-wasmcontainers after M2 shipped: their containers stream stdout/
-  stderr/exit-status/GPU-frame messages continuously, which M2's own
-  synchronous-reply `postMessage` round trip alone cannot surface.
+  stderr/exit-status/GPU-frame messages continuously, which a settle loop
+  that stops once the DOM no longer changes cannot surface.
 - **`WorkerGlobalScope.importScripts()`** (2026-11-05, engine#342 follow-up):
   every url is resolved/validated first (a bad one throws `SyntaxError`
   before any fetch, per spec), then fetched and run IN TURN sharing the

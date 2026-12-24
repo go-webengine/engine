@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -229,6 +230,36 @@ func TestDoneBudget(t *testing.T) {
 	})
 	if !sess.b.eventDeadman.IsZero() {
 		t.Error("Done renewed the budget of what is pending")
+	}
+}
+
+// TestDoneConvertsOnce: a host polls Done, so the page's getters run at the
+// first call only, whether they return, throw or are stopped.
+func TestDoneConvertsOnce(t *testing.T) {
+	for _, c := range []struct {
+		name, getter string
+		want         interface{}
+	}{
+		{"returns", `return 7;`, map[string]interface{}{"a": int64(7)}},
+		{"throws", `throw new Error('no');`, nil},
+		{"stopped", `while (true) {}`, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sess, _, _ := budgetSession(t, `<html><body><script>
+				var calls = 0;
+				__webengineDone({ get a() { calls++; `+c.getter+` } });</script></body></html>`,
+				Options{Timeout: 300 * time.Millisecond, EnableDoneSignal: true})
+			for i := 0; i < 3; i++ {
+				within(t, "Done", func() {
+					if v, ok := sess.Done(); !ok || !reflect.DeepEqual(v, c.want) {
+						t.Errorf("call %d: Done() = %v, %v; want %v, true", i, v, ok, c.want)
+					}
+				})
+			}
+			if n, err := sess.Eval(`calls`); err != nil || n != int64(1) {
+				t.Errorf("the getter ran %v times (%v), want 1", n, err)
+			}
+		})
 	}
 }
 
