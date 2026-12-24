@@ -205,6 +205,27 @@ go run ./cmd/render -file page.html -out out.png
 # and keeps local files out of reach)
 ```
 
+The limits that keep an untrusted page from exhausting the host are low enough
+that a large WebAssembly application does not start under them. Raise them for a
+page you trust:
+
+```
+go run ./cmd/render -url https://go-wasmcontainers.github.io/playground/ \
+  -out out.png -w 1280 -h 800 -timeout 120s -js-timeout 60s \
+  -max-response-mib 64 -max-heap-mib 2048 -max-wasm-memory-mib 128
+```
+
+| Flag | Limits | Default |
+| --- | --- | --- |
+| `-js-timeout` | time the page's scripts may run, within `-timeout` | `5s` |
+| `-max-response-mib` | size of one `fetch()` response, in MiB | `8` |
+| `-max-heap-mib` | heap growth while scripts run, in MiB | `768` |
+| `-max-wasm-module-mib` | size of one WebAssembly module, in MiB | `32` |
+| `-max-wasm-memory-mib` | size of one WebAssembly memory, in MiB | `16` |
+
+`-live` keeps running timers and workers until `-js-timeout`, instead of stopping
+once the page is stable.
+
 ## Pipeline
 
 ```
@@ -390,10 +411,10 @@ PNGs, measured vs headless Chrome) is in [`FIDELITY.md`](FIDELITY.md) and
   plain Array/plain Object; a function, Symbol, Date/RegExp/Map/Set, or
   ArrayBuffer/TypedArray throws, matching the real algorithm's own
   `DataCloneError` rather than silently losing the value — `SharedArrayBuffer`
-  transfer is a later milestone). The round trip is deliberately
-  synchronous/blocking rather than truly async (this engine has no
-  background event loop to deliver an async reply into), bounded by the
-  render's own wall-clock budget either way; `w.terminate()`/`self.close()`/
+  transfer is a later milestone). `postMessage` returned only once the worker
+  had handled the message; since 2026-11-08 it returns at once and the reply
+  arrives later (see below). The render's own wall-clock budget bounds it
+  either way; `w.terminate()`/`self.close()`/
   the session itself closing all stop the worker's goroutine.
 - **`Engine.EnableWorkerStreaming`** (2026-11-04): a Worker's own
   unsolicited, streamed messages (a container posting stdout for its whole
@@ -405,8 +426,8 @@ PNGs, measured vs headless Chrome) is in [`FIDELITY.md`](FIDELITY.md) and
   `EnableDoneSignal` and a large enough `JSTimeout`) or `JSTimeout` elapses
   either way — never open-ended. Confirmed needed directly by
   go-wasmcontainers after M2 shipped: their containers stream stdout/
-  stderr/exit-status/GPU-frame messages continuously, which M2's own
-  synchronous-reply `postMessage` round trip alone cannot surface.
+  stderr/exit-status/GPU-frame messages continuously, which a settle loop
+  that stops once the DOM no longer changes cannot surface.
 - **`WorkerGlobalScope.importScripts()`** (2026-11-05, engine#342 follow-up):
   every url is resolved/validated first (a bad one throws `SyntaxError`
   before any fetch, per spec), then fetched and run IN TURN sharing the
@@ -977,7 +998,9 @@ PNGs, measured vs headless Chrome) is in [`FIDELITY.md`](FIDELITY.md) and
   needed by their engine) needed one real fix: `stopWorkers`' own cleanup
   now recurses, so `Session.Close()` stops a grandchild worker too, not
   just the immediate child — without it, a nested worker's own goroutine
-  would leak past the session's lifetime. `Response` was genuinely missing
+  would leak past the session's lifetime. A Worker that ends, by
+  `terminate()` or by its own `self.close()`, stops the Workers it started
+  as well. `Response` was genuinely missing
   as a global constructor everywhere, not just in workers (`fetch()`
   always built one internally, but `new Response(...)` never existed) —
   fixed once, so both the main document and every Worker get it.
@@ -1062,7 +1085,8 @@ PNGs, measured vs headless Chrome) is in [`FIDELITY.md`](FIDELITY.md) and
   a 50 MiB default, negative disables the guard); a write/truncate that
   would exceed it throws `QuotaExceededError` with no partial change.
   `createSyncAccessHandle` takes a real exclusive lock per file
-  (`NoModificationAllowedError` on a second concurrent open).
+  (`NoModificationAllowedError` on a second concurrent open). A Worker that
+  stops, for whatever reason, releases the locks its script still held.
 - **`wgslmsl`: a pure-Go WGSL→MSL compute-shader translator** (2026-11-05,
   engine#345, package `wgslmsl`): the first piece of WebGPU compute support
   (M5). Parses and type-checks with `go-gfx/wgsl` (a pure-Go, CTS-conformant
@@ -1155,6 +1179,29 @@ PNGs, measured vs headless Chrome) is in [`FIDELITY.md`](FIDELITY.md) and
   complete**: still off by default (`Engine.EnableWebGPU`), no Rust toolchain
   or vendored binary blob anywhere in the path. See
   [`FIDELITY.md`](FIDELITY.md) for the full account.
+- **Pages that reload themselves through a ServiceWorker now get past their
+  loading screen** (2026-12-24): the `coi-serviceworker` pattern registers a
+  ServiceWorker, waits for `controllerchange`, then calls
+  `location.reload()` to come back cross-origin isolated. `clients.claim()`
+  now sets `navigator.serviceWorker.controller` and fires
+  `controllerchange`, and a reload that turns `crossOriginIsolated` on runs
+  the page's scripts once more, then its `DOMContentLoaded` and `load`. There
+  is one replay at most, in the same document and global scope, so a page
+  whose scripts declare a top-level `const`, `let` or `class` fails its
+  second pass with "already been declared". Inside the ServiceWorker,
+  `self.location`, `self.URL` and `self.registration` exist. A registration's
+  scope is reported, not enforced.
+- **Cache Storage** (2026-12-24): `caches.open`/`has`/`keys`/`delete`/`match`
+  and `Cache.put`/`match`/`delete`, with `ignoreSearch` on both `match`
+  methods, shared by a page, its Workers and its ServiceWorker. It lives in
+  memory for one render only and holds at most 1000 caches, 1000 entries and
+  256 MiB in all; beyond that `open` and `put` reject with
+  `QuotaExceededError`. `Cache.add`, `addAll`, `keys` and `matchAll` are not
+  implemented.
+- **Canvas 2D `createImageData(width, height)` and `putImageData`**
+  (2026-12-24), including the dirty-rectangle form. One bitmap is limited to
+  67,108,864 pixels (8192×8192): `createImageData` throws a `RangeError`
+  above that, and a larger canvas draws nothing.
 
 **Honest limits (not overclaimed)**
 
@@ -1168,7 +1215,7 @@ PNGs, measured vs headless Chrome) is in [`FIDELITY.md`](FIDELITY.md) and
   Standard's own algorithm — confirmed needed by real WebGL
   feature-detection code on the same page. Deliberately NOT implemented,
   no confirmed trigger yet: `stroke()`/`strokeStyle`, gradients/patterns,
-  `drawImage`, `getImageData`/`putImageData`/`toDataURL`, `save`/`restore`,
+  `drawImage`, `getImageData`/`toDataURL`, `save`/`restore`,
   transforms (`translate`/`scale`/`rotate`), and text.
 - `<picture>`/`srcset`: a `<source>`'s `type` attribute (skip one whose
   declared MIME type can't be decoded) and width/density descriptors

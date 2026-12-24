@@ -1,6 +1,6 @@
 module github.com/go-webengine/engine
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/dop251/goja v0.0.0-20261121162556-79d6ad37b976
@@ -20,7 +20,7 @@ require (
 	github.com/srwiley/rasterx v0.0.0-20220730225603-2ab79fcdd4ef
 	github.com/tetratelabs/wazero v1.12.0
 	golang.org/x/image v0.47.0
-	golang.org/x/net v0.62.0
+	golang.org/x/net v0.65.0
 	rsc.io/pdf v0.1.1
 )
 
@@ -41,7 +41,7 @@ require (
 	github.com/klauspost/compress v1.20.2 // indirect
 	github.com/refraction-networking/utls v1.8.2 // indirect
 	github.com/tannevaled/gobig2 v0.2.0 // indirect
-	golang.org/x/crypto v0.58.0 // indirect
-	golang.org/x/sys v0.49.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/crypto v0.61.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 )

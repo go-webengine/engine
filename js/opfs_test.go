@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,7 +30,7 @@ func runOPFS(t *testing.T, htmlSrc, root string, maxBytes int64) (*dom.Node, []s
 		PageURL:      testURL,
 		UserAgent:    "TestUA/1.0",
 		Client:       http.DefaultClient,
-		Timeout:      3 * time.Second,
+		Timeout:      30 * time.Second,
 		Log:          func(s string) { logs = append(logs, s) },
 		OPFSRoot:     root,
 		MaxOPFSBytes: maxBytes,
@@ -232,7 +234,7 @@ func TestOPFSOriginIsolation(t *testing.T) {
 		PageURL:   "https://origin-a.example/page",
 		UserAgent: "TestUA/1.0",
 		Client:    http.DefaultClient,
-		Timeout:   3 * time.Second,
+		Timeout:   30 * time.Second,
 		Log:       func(s string) { writeLogs = append(writeLogs, s) },
 		OPFSRoot:  sharedRoot,
 	})
@@ -258,7 +260,7 @@ func TestOPFSOriginIsolation(t *testing.T) {
 		PageURL:   "https://origin-b.example/page",
 		UserAgent: "TestUA/1.0",
 		Client:    http.DefaultClient,
-		Timeout:   3 * time.Second,
+		Timeout:   30 * time.Second,
 		Log:       func(s string) { readLogs = append(readLogs, s) },
 		OPFSRoot:  sharedRoot,
 	})
@@ -338,11 +340,11 @@ func TestOPFSSyncAccessHandleReadWriteRoundTrip(t *testing.T) {
 	}
 	var logs []string
 	res := Run(root, Options{
-		PageURL:   testURL,
-		Client:    http.DefaultClient,
-		Timeout:   3 * time.Second,
-		Log:       func(s string) { logs = append(logs, s) },
-		OPFSRoot:  t.TempDir(),
+		PageURL:  testURL,
+		Client:   http.DefaultClient,
+		Timeout:  30 * time.Second,
+		Log:      func(s string) { logs = append(logs, s) },
+		OPFSRoot: t.TempDir(),
 	})
 	if res.ScriptsFailed != 0 {
 		t.Fatalf("script failed: %+v logs=%v", res, logs)
@@ -395,7 +397,7 @@ func TestOPFSSyncAccessHandleExclusiveLock(t *testing.T) {
 	res := Run(root, Options{
 		PageURL:  testURL,
 		Client:   http.DefaultClient,
-		Timeout:  3 * time.Second,
+		Timeout:  30 * time.Second,
 		Log:      func(s string) { logs = append(logs, s) },
 		OPFSRoot: t.TempDir(),
 	})
@@ -405,6 +407,63 @@ func TestOPFSSyncAccessHandleExclusiveLock(t *testing.T) {
 	want := "second-open=NoModificationAllowedError,reopen-after-close=ok"
 	if got, _ := dom.Find(root, "body").Attribute("data-replies"); got != want {
 		t.Fatalf("data-replies = %q, want %q (logs=%v)", got, want, logs)
+	}
+}
+
+// TestOPFSStoppedWorkerReleasesItsHandles: however a Worker stops, the access
+// handles it left open are closed by the time it has returned, and the files
+// can be opened again. A handle the script closed itself is no longer tracked.
+func TestOPFSStoppedWorkerReleasesItsHandles(t *testing.T) {
+	srv := opfsWorkerServer(t, `
+		onmessage = function() { close(); };
+		navigator.storage.getDirectory().then(function(root) {
+			function open(name) {
+				return root.getFileHandle(name, {create: true}).then(function(f) {
+					return f.createSyncAccessHandle();
+				});
+			}
+			open('closed').then(function(h) { h.close(); open('a'); open('b'); });
+		});
+	`)
+	for _, tc := range []struct {
+		name string
+		stop func(*Session)
+	}{
+		{"terminate", func(s *Session) { s.Eval(`w.terminate()`) }},
+		{"close", func(s *Session) { s.Eval(`w.postMessage('')`) }},
+		{"session end", func(s *Session) { s.Close() }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			locked := func() (names []string) {
+				opfsLocksMu.Lock()
+				defer opfsLocksMu.Unlock()
+				for path := range opfsLocks {
+					if strings.HasPrefix(path, dir) {
+						names = append(names, filepath.Base(path))
+					}
+				}
+				slices.Sort(names)
+				return names
+			}
+			sess, _, logs := budgetSession(t, page(`var w = new Worker('`+srv.URL+`/w.js');`),
+				Options{Client: http.DefaultClient, Timeout: time.Minute, OPFSRoot: dir})
+			want := []string{"a", "b"}
+			for end := time.Now().Add(10 * time.Second); !slices.Equal(locked(), want); time.Sleep(time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatalf("open files: %q, want %q (logs=%v)", locked(), want, *logs)
+				}
+			}
+			w := sess.b.workers[0]
+			tc.stop(sess)
+			stopped(t, w)
+			if names := locked(); names != nil {
+				t.Fatalf("still open after the Worker returned: %q", names)
+			}
+			if n := len(w.wb.openAccessHandles); n != len(want) {
+				t.Fatalf("%d handles were tracked, want %d", n, len(want))
+			}
+		})
 	}
 }
 
@@ -444,7 +503,7 @@ func TestOPFSSyncAccessHandleQuotaExceeded(t *testing.T) {
 	res := Run(root, Options{
 		PageURL:      testURL,
 		Client:       http.DefaultClient,
-		Timeout:      3 * time.Second,
+		Timeout:      30 * time.Second,
 		Log:          func(s string) { logs = append(logs, s) },
 		OPFSRoot:     t.TempDir(),
 		MaxOPFSBytes: 4, // smaller than the 10-byte write

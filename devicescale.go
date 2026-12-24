@@ -26,7 +26,7 @@ func (e *Engine) devScale() float64 {
 // the device pixel ratio, which makes the cascade compute lengths in device
 // px and answers the `resolution` media feature.
 func (e *Engine) media(vpW int) css.Media {
-	return css.Media{Width: float64(vpW), Scale: e.devScale()}
+	return css.Media{Width: float64(vpW), Scale: e.devScale(), ColorScheme: e.PreferredColorScheme}
 }
 
 // cascade is css.CascadeMediaContainers at this engine's device scale. m is

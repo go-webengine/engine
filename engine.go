@@ -130,7 +130,9 @@ type Engine struct {
 	// samples the heap and, once growth from the stage's start exceeds this bound,
 	// cancels the stage so it falls back to the already-computed pre-script layout
 	// instead of driving the process toward OOM. Zero selects a sane default; a
-	// negative value disables the guard.
+	// negative value disables the guard. On a document from Open the guard
+	// watches until Close, but trips once: events dispatched after that are
+	// bounded by JSTimeout, not by this.
 	MaxJSHeapBytes int64
 	// MaxWasmModuleBytes bounds a single WebAssembly.compile()/instantiate()
 	// call's input module size. Zero selects the 32 MiB default — generous
@@ -349,6 +351,14 @@ type Engine struct {
 	// reflects the scale. 0 or 1 (the default) renders at one device pixel per
 	// CSS px, exactly as before.
 	DeviceScale float64
+	// PreferredColorScheme is the host's `prefers-color-scheme` answer: ""
+	// (the default), "light" or "dark". Empty preserves this engine's
+	// original fixed behaviour (the CSS cascade and matchMedia both act as
+	// if the host prefers dark). It drives the `prefers-color-scheme` media
+	// feature, which of an author's own light-dark() branches and CSS
+	// system colours (Canvas, LinkText, ...) resolve, and which scheme
+	// `color-scheme: light dark` elements use.
+	PreferredColorScheme string
 	// FontFaces are typefaces the host provides to every render, as a
 	// browser's installed fonts: text whose font-family names one of these
 	// families is set in it without the page declaring an @font-face. A
@@ -669,6 +679,16 @@ func (e *Engine) renderCoreStaged(ctx context.Context, doc *Document, vpW, vpH i
 	// A script may have set document.title; re-derive it so RenderInfo reports the
 	// post-script title (matching what a browser tab would show).
 	doc.Title = dom.Title(doc.Root)
+
+	// A registered ServiceWorker's "fetch" handler may have injected
+	// Cross-Origin-Opener-Policy/Cross-Origin-Embedder-Policy headers on a
+	// location.reload() it intercepted (the coi-serviceworker polyfill
+	// pattern) — fold that back onto the document the same way doc.Title is
+	// re-derived above. Never clears an already-true value set from the real
+	// response headers.
+	if sess != nil {
+		doc.CrossOriginIsolated = doc.CrossOriginIsolated || sess.CrossOriginIsolated()
+	}
 
 	// Last-resort meta/OG fallback: an un-hydratable SPA lays out to nothing
 	// (no visible text or images). Rather than return a blank page, synthesise a

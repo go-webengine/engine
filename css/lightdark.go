@@ -53,26 +53,50 @@ func parseColorScheme(v string) (ColorScheme, bool) {
 
 // UsedDark reports whether the element's used colour scheme is dark, per the
 // "determine the used color scheme" algorithm of CSS Color Adjust 1 §2.3 with
-// this engine's fixed preference: when an element supports BOTH schemes the
-// preferred one is used, which here is dark — the same fixed answer
-// js/window.go's matchMedia gives for `prefers-color-scheme` (the bench suite's
-// reference Chromium runs with a dark appearance). One supported scheme is
-// used as is. With none (`normal`) the UA default scheme applies, which is
+// preferDark as this engine's configured preference (Options.
+// PreferredColorScheme / Media.ColorScheme — "" and "dark" give true, "light"
+// false): when an element supports BOTH schemes the preferred one is used —
+// the same preference js/window.go's matchMedia gives for
+// `prefers-color-scheme`, so an author's own light-dark() and the system
+// colours agree with it. One supported scheme is used as is, regardless of
+// preferDark. With none (`normal`) the UA default scheme applies, which is
 // light: Gecko's LookAndFeel::ColorSchemeForStyle ("Otherwise default content
 // to light"), and Chromium likewise renders a page that never opts in light.
-func (cs ColorScheme) UsedDark() bool {
+func (cs ColorScheme) UsedDark(preferDark bool) bool {
+	if cs == ColorSchemeLight|ColorSchemeDark {
+		return preferDark
+	}
 	return cs&ColorSchemeDark != 0
 }
+
+// maxLightDarkDepth bounds light-dark() nesting recursion. A system colour
+// keyword expands (expandSystemColors) to its own light-dark() expression, so
+// an author nesting one inside another (CSS Color 5 §7 permits light-dark()
+// arguments to themselves be any <color>, including another light-dark()) is
+// resolved one level at a time; the bound turns a pathological or cyclical
+// expansion into a resolution failure rather than unbounded recursion, the
+// same role maxVarDepth plays for var().
+const maxLightDarkDepth = 32
 
 // resolveLightDark replaces every top-level light-dark(light, dark) function in
 // value with the branch the element's used colour scheme picks (CSS Color 5
 // §7: the first colour when the element colour scheme is light, the second
 // when it is dark), returning false (declaration dropped, same as an
 // unresolvable var()) when a light-dark() is malformed: unterminated, or
-// without exactly one top-level comma splitting its two arguments.
+// without exactly one top-level comma splitting its two arguments. The picked
+// branch is itself resolved recursively (bounded by maxLightDarkDepth), since
+// it may still contain a nested light-dark() — the shape a system colour
+// keyword's own expansion produces (see expandSystemColors).
 func resolveLightDark(value string, dark bool) (string, bool) {
+	return resolveLightDarkDepth(value, dark, 0)
+}
+
+func resolveLightDarkDepth(value string, dark bool, depth int) (string, bool) {
 	if findLightDarkFunc(value, 0) < 0 {
 		return value, true
+	}
+	if depth >= maxLightDarkDepth {
+		return "", false
 	}
 	var b strings.Builder
 	i := 0
@@ -98,7 +122,11 @@ func resolveLightDark(value string, dark bool) (string, bool) {
 		if dark {
 			pick = darkArg
 		}
-		b.WriteString(strings.TrimSpace(pick))
+		resolved, ok := resolveLightDarkDepth(strings.TrimSpace(pick), dark, depth+1)
+		if !ok {
+			return "", false
+		}
+		b.WriteString(resolved)
 		i = closeIdx + 1
 	}
 	return b.String(), true

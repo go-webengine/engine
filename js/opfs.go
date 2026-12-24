@@ -602,8 +602,21 @@ func (b *binder) opfsCreateSyncAccessHandle(path, originDir string) goja.Value {
 		return b.vm.ToValue(promise)
 	}
 	h := &opfsAccessHandle{f: f, path: path, originDir: originDir, maxBytes: b.opfsMaxBytes()}
+	if b.openAccessHandles == nil {
+		b.openAccessHandles = map[*opfsAccessHandle]struct{}{}
+	}
+	b.openAccessHandles[h] = struct{}{}
 	_ = resolve(b.wrapAccessHandle(h))
 	return b.vm.ToValue(promise)
+}
+
+// closeAccessHandles closes the handles b's script left open. The locks are the
+// process's: without this, a Worker that stops before closing its handle would
+// keep the file locked for every later render, and its descriptor open.
+func (b *binder) closeAccessHandles() {
+	for h := range b.openAccessHandles {
+		h.close()
+	}
 }
 
 // wrapAccessHandle builds the synchronous (non-Promise-returning, per spec)
@@ -664,6 +677,7 @@ func (b *binder) wrapAccessHandle(h *opfsAccessHandle) *goja.Object {
 	})
 	o.Set("close", func(call goja.FunctionCall) goja.Value {
 		h.close()
+		delete(b.openAccessHandles, h)
 		return goja.Undefined()
 	})
 	return o
