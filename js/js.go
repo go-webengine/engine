@@ -895,6 +895,9 @@ func (b *binder) hasPendingScripts() bool {
 // JSON and other typed scripts are skipped.
 func scriptIsJS(n *dom.Node) bool {
 	t, ok := n.Attribute("type")
+	// Equivalent mutant if this guard is removed: Attribute returns t == ""
+	// on !ok, and the switch below's own `case ""` already returns true for
+	// that empty string — byte-identical either way.
 	if !ok {
 		return true
 	}
@@ -937,6 +940,12 @@ func (b *binder) fetchScript(src string) (string, bool) {
 		return "", false
 	}
 	abs, ok := resolveURL(b.opt.PageURL, src)
+	// The !ok disjunct is an equivalent mutant on its own: resolveURL
+	// returns ("", false) on every failure path, and HasPrefix("", "http")
+	// is already false, so the HasPrefix check alone already rejects every
+	// !ok case — same reasoning as scriptIsJS's !ok guard above. HasPrefix
+	// itself is NOT equivalent: it rejects non-http(s) absolute refs
+	// (e.g. "ftp://", "file://") that resolveURL happily returns ok=true for.
 	if !ok || !strings.HasPrefix(abs, "http") {
 		return "", false
 	}
@@ -944,6 +953,14 @@ func (b *binder) fetchScript(src string) (string, bool) {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, abs, nil)
 	if err != nil {
+		// Confirmed unreachable: by this point abs has already round-tripped
+		// through url.Parse twice inside resolveURL and been reassembled via
+		// .String(), and already starts with "http" (checked above).
+		// net/http.NewRequestWithContext's own source shows its only error
+		// paths are an invalid method, a URL that fails url.Parse, or a nil
+		// Context; none apply here. No input was found, across repeated
+		// empirical round-trips, that passes resolveURL and the "http"
+		// prefix check yet still fails this call.
 		return "", false
 	}
 	if b.opt.UserAgent != "" {

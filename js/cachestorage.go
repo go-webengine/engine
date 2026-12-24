@@ -5,7 +5,7 @@ package js
 
 import (
 	"net/http"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 
@@ -27,6 +27,9 @@ const maxCacheEntries = 1000
 // put(); match() rebuilds a fresh *goja.Object via newResponse (net.go) on
 // whichever binder's VM is calling match(), reusing that already-tested
 // Response-construction primitive rather than inventing a second one.
+//
+// An entry is immutable once stored: match uses it after releasing cacheMu,
+// so put replaces the pointer to an entry and never writes through it.
 type cacheEntry struct {
 	url        string
 	status     int
@@ -43,8 +46,18 @@ type cacheEntry struct {
 // caches — see cacheMu/cacheStore below, the same root-delegation shape as
 // wasmRT/wasmInstantiateMu (wasm.go) and logMu (js.go).
 type jsCacheData struct {
-	named map[string][]cacheEntry
+	named map[string][]*cacheEntry
+	order []string // the keys of named, oldest cache first
 	count int
+}
+
+// create adds an empty cache called name unless there is one already.
+func (d *jsCacheData) create(name string) {
+	if _, ok := d.named[name]; ok {
+		return
+	}
+	d.named[name] = nil
+	d.order = append(d.order, name)
 }
 
 // cacheMu returns the mutex guarding the root binder's cache state. Cache
@@ -66,7 +79,7 @@ func (b *binder) cacheStore() *jsCacheData {
 		return b.rootBinder.cacheStore()
 	}
 	if b.cacheData == nil {
-		b.cacheData = &jsCacheData{named: map[string][]cacheEntry{}}
+		b.cacheData = &jsCacheData{named: map[string][]*cacheEntry{}}
 	}
 	return b.cacheData
 }
@@ -91,10 +104,7 @@ func (b *binder) installCaches(g *goja.Object) {
 		name := call.Argument(0).String()
 		mu := b.cacheMu()
 		mu.Lock()
-		store := b.cacheStore()
-		if _, ok := store.named[name]; !ok {
-			store.named[name] = nil
-		}
+		b.cacheStore().create(name)
 		mu.Unlock()
 		return b.resolved(b.vm.ToValue(b.newCache(name)))
 	})
@@ -109,17 +119,12 @@ func (b *binder) installCaches(g *goja.Object) {
 	cs.Set("keys", func(call goja.FunctionCall) goja.Value {
 		mu := b.cacheMu()
 		mu.Lock()
-		store := b.cacheStore()
-		names := make([]string, 0, len(store.named))
-		for n := range store.named {
-			names = append(names, n)
-		}
-		mu.Unlock()
-		sort.Strings(names)
-		vals := make([]interface{}, len(names))
-		for i, n := range names {
+		order := b.cacheStore().order
+		vals := make([]interface{}, len(order))
+		for i, n := range order {
 			vals[i] = n
 		}
+		mu.Unlock()
 		return b.resolved(b.vm.ToValue(vals))
 	})
 	cs.Set("delete", func(call goja.FunctionCall) goja.Value {
@@ -131,6 +136,7 @@ func (b *binder) installCaches(g *goja.Object) {
 		if ok {
 			store.count -= len(entries)
 			delete(store.named, name)
+			store.order = slices.DeleteFunc(store.order, func(n string) bool { return n == name })
 		}
 		mu.Unlock()
 		return b.resolved(b.vm.ToValue(ok))
@@ -145,8 +151,8 @@ func (b *binder) installCaches(g *goja.Object) {
 		mu.Lock()
 		store := b.cacheStore()
 		var found *cacheEntry
-		for _, entries := range store.named {
-			if e := matchEntries(entries, reqURL, ignoreSearch); e != nil {
+		for _, name := range store.order {
+			if e := matchEntries(store.named[name], reqURL, ignoreSearch); e != nil {
 				found = e
 				break
 			}
@@ -163,9 +169,8 @@ func (b *binder) installCaches(g *goja.Object) {
 // matchEntries returns the first entry (in document order within entries)
 // matching reqURL, honouring ignoreSearch — the Cache Standard's own
 // "first match" semantics.
-func matchEntries(entries []cacheEntry, reqURL string, ignoreSearch bool) *cacheEntry {
-	for i := range entries {
-		e := &entries[i]
+func matchEntries(entries []*cacheEntry, reqURL string, ignoreSearch bool) *cacheEntry {
+	for _, e := range entries {
 		if ignoreSearch {
 			if stripSearch(e.url) == stripSearch(reqURL) {
 				return e
@@ -247,15 +252,16 @@ func (b *binder) newCache(name string) *goja.Object {
 		replaced := false
 		for i := range entries {
 			if entries[i].url == entry.url {
-				entries[i] = entry
+				entries[i] = &entry
 				replaced = true
 				break
 			}
 		}
 		if !replaced {
-			entries = append(entries, entry)
+			entries = append(entries, &entry)
 			store.count++
 		}
+		store.create(name) // a script may still hold a cache it has deleted
 		store.named[name] = entries
 		mu.Unlock()
 		return b.resolved(goja.Undefined())
@@ -294,7 +300,9 @@ func (b *binder) newCache(name string) *goja.Object {
 			}
 			out = append(out, e)
 		}
-		store.named[name] = out
+		if removed { // else name may be a deleted cache, not to be re-created
+			store.named[name] = out
+		}
 		mu.Unlock()
 		return b.resolved(b.vm.ToValue(removed))
 	})

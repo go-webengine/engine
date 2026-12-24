@@ -1934,12 +1934,16 @@ func TestResolveURL(t *testing.T) {
 	if _, ok := resolveURL("https://a.com/", "  "); ok {
 		t.Fatal("blank ref should fail")
 	}
-	if _, ok := resolveURL("://bad", "x"); ok {
-		t.Fatal("bad base should fail")
-	}
-	if _, ok := resolveURL("https://a.com/", "ht\ttp://x"); ok {
-		t.Fatal("bad ref should fail")
-	}
+	mustNotPanic(t, "resolveURL bad base", func() {
+		if _, ok := resolveURL("://bad", "x"); ok {
+			t.Fatal("bad base should fail")
+		}
+	})
+	mustNotPanic(t, "resolveURL bad ref", func() {
+		if _, ok := resolveURL("https://a.com/", "ht\ttp://x"); ok {
+			t.Fatal("bad ref should fail")
+		}
+	})
 	got, ok := resolveURL("https://a.com/dir/", "../x")
 	if !ok || got != "https://a.com/x" {
 		t.Fatalf("resolve: %q %v", got, ok)
@@ -2054,9 +2058,11 @@ func TestFetchScriptConnectError(t *testing.T) {
 		Ctx:       context.Background(),
 		UserAgent: "",
 	}}
-	if _, ok := b.fetchScript("http://127.0.0.1:1/x.js"); ok {
-		t.Fatal("connect to closed port should fail")
-	}
+	mustNotPanic(t, "fetchScript", func() {
+		if _, ok := b.fetchScript("http://127.0.0.1:1/x.js"); ok {
+			t.Fatal("connect to closed port should fail")
+		}
+	})
 }
 
 // TestFetchScriptRejectsBodyOverTheLimit mirrors
