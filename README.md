@@ -205,6 +205,27 @@ go run ./cmd/render -file page.html -out out.png
 # and keeps local files out of reach)
 ```
 
+The limits that keep an untrusted page from exhausting the host are low enough
+that a large WebAssembly application does not start under them. Raise them for a
+page you trust:
+
+```
+go run ./cmd/render -url https://go-wasmcontainers.github.io/playground/ \
+  -out out.png -w 1280 -h 800 -timeout 120s -js-timeout 60s \
+  -max-response-mib 64 -max-heap-mib 2048 -max-wasm-memory-mib 128
+```
+
+| Flag | Limits | Default |
+| --- | --- | --- |
+| `-js-timeout` | time the page's scripts may run, within `-timeout` | `5s` |
+| `-max-response-mib` | size of one `fetch()` response, in MiB | `8` |
+| `-max-heap-mib` | heap growth while scripts run, in MiB | `768` |
+| `-max-wasm-module-mib` | size of one WebAssembly module, in MiB | `32` |
+| `-max-wasm-memory-mib` | size of one WebAssembly memory, in MiB | `16` |
+
+`-live` keeps running timers and workers until `-js-timeout`, instead of stopping
+once the page is stable.
+
 ## Pipeline
 
 ```
