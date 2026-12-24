@@ -18,6 +18,15 @@ The committed PNGs under `testdata/renders/` back every claim here. Reproduce
 them with the commands at the bottom. The measured-vs-Chrome numbers live in
 [`bench/REPORT.md`](bench/REPORT.md).
 
+## 2026-12-24 — replaced elements: canvas size in layout, block width, padding of floats, sizes of zero
+
+- **Canvas size**: the layout size of a `<canvas>` comes from the same attributes as its bitmap, read with HTML's integer rules, with 300×150 as the default. `width="4px"` is 4, and a canvas with no attributes takes 300×150 instead of nothing. The attributes give the natural size and the ratio; they are no longer read as CSS lengths, so `style="width:200px"` on a 100×50 canvas gives 200×100. The fallback content is never laid out.
+- **Block-level replaced elements** (CSS 2.1 §10.3.4): a `display:block` image or canvas with an auto width uses its natural width, so `margin:auto` centres it. Its padding, borders, `box-sizing`, `min-width` and `max-width` are taken into account.
+- **Shrink-to-fit**: a floated, flex or min-content replaced element counts its padding and borders once.
+- **Device scale**: canvas and iframe sizes given by attributes are CSS pixels, and scale with `DeviceScaleFactor`.
+- **Sizes of zero**: `width:0`, `height:0` and `max-width:0` are honoured on a replaced element, which then paints nothing. An inline image used to keep its natural size.
+- **Not done**: the padding and borders of an *inline* replaced element still take no room in the line.
+
 ## 2026-12-24 — a page that reloads itself through a ServiceWorker renders past its loading screen; Cache Storage; Canvas 2D `createImageData`/`putImageData`
 
 The go-wasmcontainers playground stayed on its "starting…" screen in `Engine.Render`. It uses the `coi-serviceworker` pattern: register a ServiceWorker, wait for it to control the page, reload, and start only once `crossOriginIsolated` is true. Several missing behaviours each stopped it at a different point.

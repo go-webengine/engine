@@ -62,9 +62,10 @@ func presentationalHints(n *dom.Node) []Declaration {
 	}
 
 	// width/height on the elements where the HTML attribute is a length hint.
+	// Not <canvas>: its attributes give its natural size, never a CSS width or
+	// height (HTML Standard §15.4.3), so a CSS width alone keeps the ratio.
 	switch tag {
-	case "table", "td", "th", "img", "col", "colgroup", "hr", "canvas",
-		"video", "object", "iframe", "embed", "input":
+	case "table", "td", "th", "img", "col", "colgroup", "hr", "video", "object", "iframe", "embed", "input":
 		if v, ok := attr("width"); ok {
 			if p := lengthHint(v); p != "" {
 				d = append(d, Declaration{Property: "width", Value: p})

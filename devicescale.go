@@ -45,7 +45,7 @@ func (e *Engine) cascade(root *dom.Node, vpW int, sheets []string, containers ma
 // (the image loader works against the same scaled styles).
 func (e *Engine) layoutDoc(root *dom.Node, sm css.StyleMap, vpW, vpH int, m layout.Measurer, imgSize map[*dom.Node][2]float64) (*layout.Box, float64) {
 	s := e.devScale()
-	return layout.LayoutDocumentViewport(root, sm, float64(vpW)*s, float64(vpH)*s, m, imgSize)
+	return layout.LayoutDocumentScaled(root, sm, float64(vpW)*s, float64(vpH)*s, s, m, imgSize)
 }
 
 // deviceW is a CSS-px extent in device pixels, rounded up so a fractional

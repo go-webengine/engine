@@ -25,8 +25,7 @@ func (l *layouter) minContentWidth(node *dom.Node, st *css.Style) float64 {
 	bw := st.Border.Widths()
 	edges := bw.Left + bw.Right + st.Padding.Left + st.Padding.Right
 	if node.Type == dom.Element && isReplacedTag(node.Tag) {
-		w, _ := l.imageSize(node)
-		return w + edges
+		return l.replacedContribution(node, st)
 	}
 	if node.Type == dom.Element && isFormControlTag(node.Tag) {
 		w, _ := l.formControlSize(node, st, 0)

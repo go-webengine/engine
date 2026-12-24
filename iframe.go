@@ -56,7 +56,7 @@ func withIframeDepth(ctx context.Context, d int) context.Context {
 // handled separately by refreshIframeImages below — this function only
 // ever (re-)loads from `src`/`srcdoc` itself.
 // replacedDim parses a width/height content attribute as a non-negative
-// integer, or def if absent/invalid. It is not js/canvas.go's canvasDim: a
+// integer, or def if absent/invalid. It is not dom/canvas.go's canvasDim: a
 // <canvas> reads "50%" as 50, while on an <iframe> that is a percentage, a
 // form this function does not resolve and gives def for.
 func replacedDim(n *dom.Node, name string, def int) int {
@@ -115,7 +115,14 @@ func (e *Engine) loadIframe(ctx context.Context, baseURL string, n *dom.Node) *L
 	if err != nil {
 		return nil
 	}
-	return &LoadedImage{Size: [2]float64{float64(w), float64(h)}, Bitmap: img}
+	return &LoadedImage{Size: e.iframeSize(w, h), Bitmap: img}
+}
+
+// iframeSize is the natural size, in the device px layout works in, of an
+// iframe whose attributes make it w x h CSS px.
+func (e *Engine) iframeSize(w, h int) [2]float64 {
+	s := e.devScale()
+	return [2]float64{float64(w) * s, float64(h) * s}
 }
 
 // refreshIframeImages re-paints every ALREADY-LOADED iframe's CURRENT tree
@@ -149,7 +156,7 @@ func (e *Engine) refreshIframeImages(ctx context.Context, root *dom.Node, imgSiz
 					nested := withIframeDepth(ctx, maxIframeDepth)
 					doc := &Document{URL: n.IframeURL, Root: n.IframeDoc}
 					if img, _, err := static.RenderDocument(nested, doc, image.Rect(0, 0, w, h)); err == nil {
-						imgSize[n] = [2]float64{float64(w), float64(h)}
+						imgSize[n] = e.iframeSize(w, h)
 						imgs[n] = img
 					}
 				}

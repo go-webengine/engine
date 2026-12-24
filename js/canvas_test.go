@@ -5,8 +5,6 @@ package js
 
 import (
 	"testing"
-
-	"github.com/go-webengine/engine/dom"
 )
 
 func canvasPage(script string) string {
@@ -498,40 +496,6 @@ func TestCanvasOtherAttributeKeepsContext(t *testing.T) {
 	mustHave(t, logs, "style=red")
 	if byID(root, "c").CanvasPixels == nil {
 		t.Error("setting class dropped the bitmap")
-	}
-}
-
-// TestCanvasDimParsing follows the HTML Standard's rules for parsing
-// non-negative integers (§2.3.4.2); 300 is the default an error falls back to.
-func TestCanvasDimParsing(t *testing.T) {
-	for _, c := range []struct {
-		in   string
-		want int
-	}{
-		{"4", 4},
-		{"4px", 4},
-		{"4.9", 4},
-		{"4 5", 4},
-		{" \t\n\f\r4", 4},
-		{"+4", 4},
-		{"-0", 0},
-		{"007", 7},
-		{"2147483647", 2147483647},
-		{"2147483648", 300},
-		{"99999999999999999999999", 300},
-		{"-4", 300},
-		{"", 300},
-		{"+", 300},
-		{"+-4", 300},
-		{"- 4", 300},
-		{"px4", 300},
-		{"\u00a04", 300}, // a no-break space is not ASCII whitespace
-		{"\u0664", 300},  // nor is an Arabic-Indic four an ASCII digit
-	} {
-		n := &dom.Node{Attr: map[string]string{"width": c.in}}
-		if got := canvasWidth(n); got != c.want {
-			t.Errorf("width=%q reads as %d, want %d", c.in, got, c.want)
-		}
 	}
 }
 

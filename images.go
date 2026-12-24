@@ -391,8 +391,8 @@ func (e *Engine) loadOneImage(ctx context.Context, doc *Document, sm css.StyleMa
 	// <canvas>: its bitmap is whatever script last drew to its 2D context
 	// (js/canvas.go), already in memory — nothing to fetch or decode. An
 	// undrawn canvas (CanvasPixels nil) returns ok=false, the same "no maps
-	// entry" outcome a src-less <img> gets, so it paints nothing and
-	// layout.imageSize falls back to its own 300x150 default.
+	// entry" outcome a src-less <img> gets, so it paints nothing; layout
+	// reads its size from its attributes either way.
 	if n.Tag == "canvas" {
 		if len(n.CanvasPixels) == 0 || n.CanvasW <= 0 || n.CanvasH <= 0 {
 			return nil

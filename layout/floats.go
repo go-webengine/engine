@@ -159,7 +159,8 @@ func (l *layouter) placeFloat(parent *Box, node *dom.Node, st *css.Style, cx, cw
 		if avail < 0 {
 			avail = 0
 		}
-		fcw = math.Min(l.preferredWidth(node, st), avail)
+		// preferredWidth is of the border box, avail and fcw of the content one.
+		fcw = math.Min(l.preferredWidth(node, st)-hExtra, avail)
 	} else {
 		fcw = st.Width.Resolve(cw)
 		if st.BoxSizing == css.BorderBox {
@@ -236,8 +237,7 @@ func (l *layouter) preferredWidth(node *dom.Node, st *css.Style) float64 {
 	// zero-width flex item, so the version-badge sibling that should have sat
 	// to its right rendered overlapping it at the container's left edge.
 	if node.Type == dom.Element && isReplacedTag(node.Tag) {
-		w, _ := l.imageSize(node)
-		return w + edges
+		return l.replacedContribution(node, st)
 	}
 	// A form control (input/button/select/textarea) is an atomic box sized by
 	// formControlSize, never by measuring its children — it is a void or

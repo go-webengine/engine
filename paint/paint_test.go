@@ -128,7 +128,7 @@ func TestPaintEndToEnd(t *testing.T) {
 		X:     0, Y: 0, W: 60, H: 40,
 		Lines: []*layout.LineBox{{Items: []*layout.InlineItem{
 			{Text: "H", Style: textStyle, X: 2, Y: 2, Ascent: 16, Width: 12},
-			{Image: imgNode, X: 40, Y: 2, ImgW: 4, ImgH: 4},
+			{Image: imgNode, X: 40, Y: 2, ImgW: 4, ImgH: 4, Width: 4, LineHeight: 4},
 		}}},
 	}
 	imgs := map[*dom.Node]image.Image{imgNode: src}

@@ -576,8 +576,8 @@ func (l *layouter) flexColumn(box *Box, items []*flexItem, st *css.Style, cx, cw
 // element a completely different meaning (the intrinsic size, or a size
 // derived from an explicit height via the intrinsic ratio) that has nothing
 // to do with the available container width. Forcing it here overwrote that
-// meaning before resolvedReplacedSize (contents()'s own isReplacedTag
-// branch) ever got a chance to see the real "auto" — so a bare replaced
+// meaning before resolvedReplacedSize (through place's blockReplacedStyle)
+// ever got a chance to see the real "auto" — so a bare replaced
 // element used as a flex/grid/table-cell item (no wrapping block) always
 // stretched to fill its item box, distorting its aspect ratio, regardless of
 // this round's own resolvedReplacedSize fix. Found via issue #226 (a real A0
@@ -585,10 +585,9 @@ func (l *layouter) flexColumn(box *Box, items []*flexItem, st *css.Style, cx, cw
 // item, overflowed its 200px track at the source's full 320px width instead
 // of the 80px CSS 2.1 §10.3.2 calls for). Resolving the used size HERE with
 // the ORIGINAL (unmodified) style, then feeding it back in as an explicit
-// px width, keeps every other case (plain blocks, and a replaced element
-// with its own explicit width) byte-identical: resolvedReplacedSize runs
-// twice for the second case (once here, once again inside contents()) but
-// idempotently, since it's a pure function of style + intrinsic size + cw.
+// px width, leaves every other case (plain blocks, and a replaced element
+// with its own explicit width) alone: contents draws a replaced element as
+// wide as the content box it is given.
 func (l *layouter) layoutIsolated(node *dom.Node, st *css.Style, contentW float64) *Box {
 	if contentW < 0 {
 		contentW = 0
@@ -607,12 +606,9 @@ func (l *layouter) layoutIsolated(node *dom.Node, st *css.Style, contentW float6
 	// resolvedReplacedSize's own derivation, and contentW in that case is
 	// genuinely the raw available space (e.g. grid's own spanW passed straight
 	// through for a stretched item, never pre-resolved for one).
-	if node.Type == dom.Element && isReplacedTag(node.Tag) && st.Width.Auto {
-		if iw, ih := l.imageSize(node); iw > 0 && ih > 0 {
-			if dw, _ := resolvedReplacedSize(st, iw, ih, contentW); dw > 0 {
-				clone.Width = css.Length{Px: dw}
-			}
-		}
+	if iw, ih, ok := l.replacedSize(node); ok && st.Width.Auto {
+		dw, _ := resolvedReplacedSize(st, iw, ih, contentW)
+		clone.Width = css.Length{Px: dw}
 	}
 	clone.MinWidth = css.Length{Auto: true}
 	clone.MaxWidth = css.Length{Auto: true}

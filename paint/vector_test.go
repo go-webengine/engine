@@ -443,7 +443,7 @@ func TestVectorImages(t *testing.T) {
 		"fill":    item(&css.Style{}, 40, 20),
 		"cover":   item(&css.Style{ObjectFit: css.ObjectFitCover}, 30, 30),
 		"contain": item(&css.Style{ObjectFit: css.ObjectFitContain}, 30, 30),
-		"natural": item(nil, 0, 0),
+		"natural": item(nil, 8, 4),
 		"filter":  item(&css.Style{Filters: []css.Filter{{Kind: css.FilterInvert, Amount: 1}}}, 40, 20),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -453,8 +453,11 @@ func TestVectorImages(t *testing.T) {
 			}
 		})
 	}
-	// Missing, empty and off-page images draw nothing.
+	// Missing, empty and off-page images draw nothing, nor does one with no
+	// area (`width: 0`), which is not drawn at its bitmap's own size.
 	c := newRefCanvas(80, 60)
+	PaintVector(c, item(nil, 0, 20), NewFonts(), imgs, nil, image.Rect(0, 0, 80, 60))
+	PaintVector(c, item(nil, 40, 0), NewFonts(), imgs, nil, image.Rect(0, 0, 80, 60))
 	PaintVector(c, item(nil, 40, 20), NewFonts(), nil, nil, image.Rect(0, 0, 80, 60))
 	PaintVector(c, item(nil, 40, 20), NewFonts(), map[*dom.Node]image.Image{n: image.NewRGBA(image.Rect(0, 0, 0, 3))}, nil, image.Rect(0, 0, 80, 60))
 	off := item(nil, 40, 20)

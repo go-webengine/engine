@@ -1046,8 +1046,11 @@ func paintItem(dst *image.RGBA, pp *painter.PixelPainter, it *layout.InlineItem,
 				blitTileClipped(dst, tile, ox, oy, bx, 0, clip)
 				return
 			}
-			if tw, th := int(math.Round(it.Width)), int(math.Round(it.LineHeight)); tw > 0 && th > 0 &&
-				(tw != src.Bounds().Dx() || th != src.Bounds().Dy()) {
+			tw, th := int(math.Round(it.Width)), int(math.Round(it.LineHeight))
+			if tw <= 0 || th <= 0 {
+				return // no area to draw in (`width: 0`), whatever the bitmap's own size
+			}
+			if tw != src.Bounds().Dx() || th != src.Bounds().Dy() {
 				src = scaleTile(src, tw, th, bgMode(it.Style))
 			}
 			blitImage(dst, src, int(it.X), int(it.Y), clip)

@@ -1206,6 +1206,10 @@ PNGs, measured vs headless Chrome) is in [`FIDELITY.md`](FIDELITY.md) and
   or attributes and even to the same size, clears its bitmap and returns its
   2D context to the default state: an empty path and a `#000000` `fillStyle`.
   The attributes follow HTML's integer rules, so `width="4px"` is 4.
+- **Size of a canvas or image in the page** (2026-12-24): a canvas is laid
+  out at its bitmap's size, 300×150 by default, and CSS sizes keep its ratio.
+  A `display:block` image or canvas uses its natural width, so `margin:auto`
+  centres it. `width:0` and `height:0` are honoured.
 
 **Honest limits (not overclaimed)**
 

@@ -6,7 +6,6 @@ package js
 import (
 	"math"
 	"strconv"
-	"strings"
 
 	"github.com/dop251/goja"
 	"github.com/go-webengine/engine/css"
@@ -29,10 +28,10 @@ import (
 // toDataURL, save/restore, transforms (translate/scale/rotate), and text.
 func (b *binder) defineCanvas(o *goja.Object, n *dom.Node) {
 	b.accessor(o, "width",
-		func() goja.Value { return b.vm.ToValue(canvasWidth(n)) },
+		func() goja.Value { return b.vm.ToValue(dom.CanvasWidth(n)) },
 		func(v goja.Value) { b.setCanvasDim(n, "width", v, 300) })
 	b.accessor(o, "height",
-		func() goja.Value { return b.vm.ToValue(canvasHeight(n)) },
+		func() goja.Value { return b.vm.ToValue(dom.CanvasHeight(n)) },
 		func(v goja.Value) { b.setCanvasDim(n, "height", v, 150) })
 
 	o.Set("getContext", func(call goja.FunctionCall) goja.Value {
@@ -52,33 +51,6 @@ func (b *binder) defineCanvas(o *goja.Object, n *dom.Node) {
 		b.canvasCtx[n] = ctx
 		return ctx
 	})
-}
-
-// canvasWidth/canvasHeight are the IDL width/height getters: the width/
-// height content attribute if it parses as a non-negative integer, else the
-// HTML Standard's own 300x150 default (§4.12.5).
-func canvasWidth(n *dom.Node) int  { return canvasDim(n, "width", 300) }
-func canvasHeight(n *dom.Node) int { return canvasDim(n, "height", 150) }
-
-// canvasDim applies the HTML Standard's rules for parsing non-negative
-// integers (§2.3.4.2): leading ASCII whitespace, an optional sign, digits,
-// and anything after them ignored, so "4px" is 4. A value past 2^31-1, the
-// largest an IDL unsigned long reflects, counts as invalid.
-func canvasDim(n *dom.Node, name string, def int) int {
-	v, ok := n.Attribute(name)
-	if !ok {
-		return def
-	}
-	v = strings.TrimLeft(v, " \t\n\f\r")
-	end := 0
-	for end < len(v) && (v[end] >= '0' && v[end] <= '9' || end == 0 && (v[0] == '-' || v[0] == '+')) {
-		end++
-	}
-	i, err := strconv.ParseInt(v[:end], 10, 32)
-	if err != nil || i < 0 {
-		return def
-	}
-	return int(i)
 }
 
 // maxCanvasPixels bounds one canvas bitmap or ImageData, both of whose
@@ -154,7 +126,7 @@ func (b *binder) newCanvas2D(n *dom.Node) *goja.Object {
 	// canvas (width or height set to 0) has nothing to paint into, and
 	// neither has one past maxCanvasPixels.
 	ensure := func() *painter.PixelPainter {
-		w, h := canvasWidth(n), canvasHeight(n)
+		w, h := dom.CanvasWidth(n), dom.CanvasHeight(n)
 		if w <= 0 || h <= 0 {
 			return nil
 		}
@@ -316,7 +288,7 @@ func putCanvasImageData(n *dom.Node, src []byte, srcW, srcH, dx, dy, dirtyX, dir
 	if x1 <= x0 || y1 <= y0 {
 		return
 	}
-	w, h := canvasWidth(n), canvasHeight(n)
+	w, h := dom.CanvasWidth(n), dom.CanvasHeight(n)
 	if w <= 0 || h <= 0 {
 		return
 	}
