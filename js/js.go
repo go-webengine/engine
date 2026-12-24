@@ -281,6 +281,9 @@ type binder struct {
 	// otherwise silently loses whatever a page's own closure captured from
 	// the first call). See canvas.go.
 	canvasCtx map[*dom.Node]*goja.Object
+	// canvasReset returns the state of a context in canvasCtx to its default,
+	// which resizing the canvas does while the object stays the same.
+	canvasReset map[*dom.Node]func()
 	// iframeDoc/iframeWin cache an <iframe>'s own contentDocument/
 	// contentWindow object, keyed by the iframe's node — same identity
 	// requirement and reason as canvasCtx above (a script comparing

@@ -30,10 +30,10 @@ import (
 func (b *binder) defineCanvas(o *goja.Object, n *dom.Node) {
 	b.accessor(o, "width",
 		func() goja.Value { return b.vm.ToValue(canvasWidth(n)) },
-		func(v goja.Value) { b.setCanvasDim(n, "width", int(v.ToInteger())) })
+		func(v goja.Value) { b.setCanvasDim(n, "width", v, 300) })
 	b.accessor(o, "height",
 		func() goja.Value { return b.vm.ToValue(canvasHeight(n)) },
-		func(v goja.Value) { b.setCanvasDim(n, "height", int(v.ToInteger())) })
+		func(v goja.Value) { b.setCanvasDim(n, "height", v, 150) })
 
 	o.Set("getContext", func(call goja.FunctionCall) goja.Value {
 		if call.Argument(0).String() != "2d" {
@@ -60,16 +60,25 @@ func (b *binder) defineCanvas(o *goja.Object, n *dom.Node) {
 func canvasWidth(n *dom.Node) int  { return canvasDim(n, "width", 300) }
 func canvasHeight(n *dom.Node) int { return canvasDim(n, "height", 150) }
 
+// canvasDim applies the HTML Standard's rules for parsing non-negative
+// integers (§2.3.4.2): leading ASCII whitespace, an optional sign, digits,
+// and anything after them ignored, so "4px" is 4. A value past 2^31-1, the
+// largest an IDL unsigned long reflects, counts as invalid.
 func canvasDim(n *dom.Node, name string, def int) int {
 	v, ok := n.Attribute(name)
 	if !ok {
 		return def
 	}
-	i, err := strconv.Atoi(strings.TrimSpace(v))
+	v = strings.TrimLeft(v, " \t\n\f\r")
+	end := 0
+	for end < len(v) && (v[end] >= '0' && v[end] <= '9' || end == 0 && (v[0] == '-' || v[0] == '+')) {
+		end++
+	}
+	i, err := strconv.ParseInt(v[:end], 10, 32)
 	if err != nil || i < 0 {
 		return def
 	}
-	return i
+	return int(i)
 }
 
 // maxCanvasPixels bounds one canvas bitmap or ImageData, both of whose
@@ -83,21 +92,35 @@ const maxCanvasPixels = 1 << 26
 func canvasTooLarge(w, h int) bool { return w > maxCanvasPixels/h }
 
 // setCanvasDim backs the width/height IDL setters: they set the
-// corresponding content attribute, which clears the bitmap.
-func (b *binder) setCanvasDim(n *dom.Node, name string, v int) {
-	if v < 0 {
-		v = 0
+// corresponding content attribute, which resets the canvas. The value converts
+// to a Web IDL unsigned long: truncated, then taken modulo 2^32. One past
+// 2^31-1 after that, as -1 is, sets the default (HTML Standard §2.6.1).
+func (b *binder) setCanvasDim(n *dom.Node, name string, v goja.Value, def int) {
+	f := math.Mod(math.Trunc(v.ToFloat()), 1<<32)
+	if f < 0 {
+		f += 1 << 32
 	}
-	b.setAttr(n, name, strconv.Itoa(v))
+	i := 0 // what NaN and the infinities convert to; f is NaN for them
+	if f > math.MaxInt32 {
+		i = def
+	} else if f > 0 {
+		i = int(f)
+	}
+	b.setAttr(n, name, strconv.Itoa(i))
 }
 
-// resetCanvasBitmap drops n's bitmap when attribute name gives its size: HTML
-// Standard §4.12.5 clears it whenever width or height is set or removed, even
-// to the value it had. Only a canvas ever has one.
-func resetCanvasBitmap(n *dom.Node, name string) {
-	if name == "width" || name == "height" {
-		n.CanvasPixels = nil
-		n.CanvasW, n.CanvasH = 0, 0
+// resetCanvas drops n's bitmap and returns its 2D context to the default state
+// when attribute name gives its size: HTML Standard §4.12.5 does both whenever
+// width or height is set or removed, even to the value it had. Only a canvas
+// ever has either.
+func (b *binder) resetCanvas(n *dom.Node, name string) {
+	if name != "width" && name != "height" {
+		return
+	}
+	n.CanvasPixels = nil
+	n.CanvasW, n.CanvasH = 0, 0
+	if reset := b.canvasReset[n]; reset != nil {
+		reset()
 	}
 }
 
@@ -112,9 +135,18 @@ func resetCanvasBitmap(n *dom.Node, name string) {
 // ask for a context," not before.
 func (b *binder) newCanvas2D(n *dom.Node) *goja.Object {
 	ctx := b.vm.NewObject()
-	path := painter.NewPath()
-	fillColor := css.Color{A: 255} // opaque black: the spec's own fillStyle default
-	fillStr := "#000000"
+	var path *painter.Path
+	var fillColor css.Color
+	var fillStr string
+	reset := func() {
+		path = painter.NewPath()
+		fillColor, fillStr = css.Color{A: 255}, "#000000" // the spec's own fillStyle default
+	}
+	reset()
+	if b.canvasReset == nil {
+		b.canvasReset = map[*dom.Node]func(){}
+	}
+	b.canvasReset[n] = reset
 
 	// ensure allocates/returns a PixelPainter over the canvas's own pixel
 	// buffer, sized to its CURRENT width/height — re-allocating if a script

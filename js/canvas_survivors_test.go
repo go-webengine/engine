@@ -16,18 +16,14 @@ import (
 // lets a mutant that kills just one operand hide behind the other. Each test
 // below isolates a single operand instead.
 //
-// canvas.go:65 (canvasDim's `!ok` guard) returns the same DEFAULT VALUE with
-// or without the guard: dom.Node.Attribute (dom/dom.go:164) returns
-// ("", false) on a miss, and with the `!ok` branch skipped, execution falls
-// through to strconv.Atoi(strings.TrimSpace("")) a few lines later, which
-// always errors — so canvas.go:69's own `err != nil` guard returns the same
-// default either way. But the guard has an observable COST: skipping it
-// still runs strconv.Atoi, which allocates a *strconv.NumError the guarded
-// path never reaches (confirmed empirically via testing.AllocsPerRun: 0
-// allocs guarded, 1 allocated via the bare strconv.Atoi(TrimSpace(""))
-// call). testing.AllocsPerRun below asserts that cost directly, per
-// mutsweep's own stated requirement for a guard whose only effect is an
-// allocation count.
+// canvasDim's `!ok` guard returns the same DEFAULT VALUE with or without the
+// guard: dom.Node.Attribute returns ("", false) on a miss, and with the `!ok`
+// branch skipped, execution falls through to strconv.ParseInt(""), which
+// always errors — so the `err != nil` guard returns the same default either
+// way. But the guard has an observable COST: skipping it allocates the
+// *strconv.NumError the guarded path never reaches. testing.AllocsPerRun below
+// asserts that cost directly, per mutsweep's own stated requirement for a
+// guard whose only effect is an allocation count.
 
 func TestCanvasWidthWithNoAttributeAllocatesNothing(t *testing.T) {
 	n := &dom.Node{}
@@ -35,11 +31,11 @@ func TestCanvasWidthWithNoAttributeAllocatesNothing(t *testing.T) {
 		_ = canvasWidth(n)
 	})
 	if allocs != 0 {
-		t.Fatalf("canvasWidth with no attribute allocated %v per call, want 0 (the no-attribute guard must short-circuit before strconv.Atoi)", allocs)
+		t.Fatalf("canvasWidth with no attribute allocated %v per call, want 0 (the no-attribute guard must short-circuit before strconv.ParseInt)", allocs)
 	}
 }
 
-// --- canvasDim: err != nil || i < 0 (canvas.go:69) ---
+// --- canvasDim: err != nil || i < 0 ---
 
 func TestCanvasWidthWithNonNumericAttributeFallsBackToDefault(t *testing.T) {
 	_, logs, res := runJS(t, `<html><body><canvas id="c" width="abc"></canvas><script>

@@ -3,7 +3,11 @@
 
 package js
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/go-webengine/engine/dom"
+)
 
 func canvasPage(script string) string {
 	return `<html><body><canvas id="c"></canvas><script>` + script + `</script></body></html>`
@@ -436,6 +440,128 @@ func TestCanvasResizeClearsPixels(t *testing.T) {
 	n := byID(root, "c")
 	if n.CanvasPixels != nil {
 		t.Fatal("CanvasPixels should be nil after a width/height set, even to the same value")
+	}
+}
+
+// TestCanvasResizeResetsContext: every way to resize returns the same context
+// object to its default state, an empty path and an opaque black fillStyle.
+func TestCanvasResizeResetsContext(t *testing.T) {
+	for _, c := range []struct{ name, script string }{
+		{"width setter", `c.width = 4;`},
+		{"height setter", `c.height = 4;`},
+		{"setAttribute", `c.setAttribute('width', '4');`},
+		{"removeAttribute", `c.removeAttribute('height');`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, logs, res := runJS(t, canvasPage(`
+				var c = document.getElementById('c');
+				c.width = 4; c.height = 4;
+				var ctx = c.getContext('2d');
+				ctx.fillStyle = 'red';
+				ctx.rect(0, 0, 4, 4);
+				`+c.script+`
+				console.log('style=' + ctx.fillStyle + ' same=' + (ctx === c.getContext('2d')));
+				ctx.fill();
+				ctx.fillRect(1, 0, 1, 1);
+			`))
+			if res.ScriptsFailed != 0 {
+				t.Fatalf("script failed: %+v", res)
+			}
+			mustHave(t, logs, "style=#000000 same=true")
+			px := byID(root, "c").CanvasPixels
+			if len(px) < 8 {
+				t.Fatalf("bitmap is %d bytes, want at least two pixels", len(px))
+			}
+			if got := [4]byte(px[0:4]); got != [4]byte{} {
+				t.Errorf("pixel (0,0) = %v, want transparent: the path outlived the resize", got)
+			}
+			if got := [4]byte(px[4:8]); got != [4]byte{0, 0, 0, 255} {
+				t.Errorf("pixel (1,0) = %v, want opaque black", got)
+			}
+		})
+	}
+}
+
+// TestCanvasOtherAttributeKeepsContext: only width and height reset it.
+func TestCanvasOtherAttributeKeepsContext(t *testing.T) {
+	root, logs, res := runJS(t, canvasPage(`
+		var c = document.getElementById('c');
+		var ctx = c.getContext('2d');
+		ctx.fillStyle = 'red';
+		ctx.fillRect(0, 0, 1, 1);
+		c.setAttribute('class', 'x');
+		console.log('style=' + ctx.fillStyle);
+	`))
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v", res)
+	}
+	mustHave(t, logs, "style=red")
+	if byID(root, "c").CanvasPixels == nil {
+		t.Error("setting class dropped the bitmap")
+	}
+}
+
+// TestCanvasDimParsing follows the HTML Standard's rules for parsing
+// non-negative integers (§2.3.4.2); 300 is the default an error falls back to.
+func TestCanvasDimParsing(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		want int
+	}{
+		{"4", 4},
+		{"4px", 4},
+		{"4.9", 4},
+		{"4 5", 4},
+		{" \t\n\f\r4", 4},
+		{"+4", 4},
+		{"-0", 0},
+		{"007", 7},
+		{"2147483647", 2147483647},
+		{"2147483648", 300},
+		{"99999999999999999999999", 300},
+		{"-4", 300},
+		{"", 300},
+		{"+", 300},
+		{"+-4", 300},
+		{"- 4", 300},
+		{"px4", 300},
+		{"\u00a04", 300}, // a no-break space is not ASCII whitespace
+		{"\u0664", 300},  // nor is an Arabic-Indic four an ASCII digit
+	} {
+		n := &dom.Node{Attr: map[string]string{"width": c.in}}
+		if got := canvasWidth(n); got != c.want {
+			t.Errorf("width=%q reads as %d, want %d", c.in, got, c.want)
+		}
+	}
+}
+
+// TestCanvasDimSetterConverts: the IDL setters take an unsigned long, and set
+// the default for one that is past 2^31-1.
+func TestCanvasDimSetterConverts(t *testing.T) {
+	for _, c := range []struct{ expr, want string }{
+		{"4.9", "4"},
+		{"'7'", "7"},
+		{"'4px'", "0"}, // not a Number, unlike the attribute's own parsing
+		{"NaN", "0"},
+		{"Infinity", "0"},
+		{"-Infinity", "0"},
+		{"-0.5", "0"},
+		{"2147483647", "2147483647"},
+		{"2147483648", "150"},
+		{"-1", "150"},
+		{"4294967296 + 5", "5"},
+		{"-4294967296 + 5", "5"},
+		{"Math.pow(2, 70)", "0"},
+	} {
+		_, logs, res := runJS(t, canvasPage(`
+			var c = document.getElementById('c');
+			c.height = `+c.expr+`;
+			console.log('h=' + c.height + ' attr=' + c.getAttribute('height') + '.');
+		`))
+		if res.ScriptsFailed != 0 {
+			t.Fatalf("height = %s: script failed: %+v", c.expr, res)
+		}
+		mustHave(t, logs, "h="+c.want+" attr="+c.want+".")
 	}
 }
 
