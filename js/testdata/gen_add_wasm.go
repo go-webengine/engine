@@ -143,9 +143,9 @@ func main() {
 	// Code section
 	var addCode bytes.Buffer
 	uleb(&addCode, 0)                                   // 0 local decl groups
-	addCode.Write([]byte{0x20, 0x00, 0x20, 0x01, 0x6a})  // local.get 0; local.get 1; i32.add
-	addCode.Write([]byte{0x10, 0x00})                    // call func idx 0 (host_offset)
-	addCode.WriteByte(0x0b)                              // end
+	addCode.Write([]byte{0x20, 0x00, 0x20, 0x01, 0x6a}) // local.get 0; local.get 1; i32.add
+	addCode.Write([]byte{0x10, 0x00})                   // call func idx 0 (host_offset)
+	addCode.WriteByte(0x0b)                             // end
 	var addCodeWrapped bytes.Buffer
 	uleb(&addCodeWrapped, uint32(addCode.Len()))
 	addCodeWrapped.Write(addCode.Bytes())

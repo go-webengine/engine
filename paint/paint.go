@@ -223,7 +223,7 @@ func paintBoxContent(dst *image.RGBA, pp *painter.PixelPainter, box *layout.Box,
 	if !hidden {
 		for _, line := range box.Lines {
 			for i := range line.Inlines {
-				paintInlineFragment(dst, pp, &line.Inlines[i], inner)
+				paintInlineFragment(dst, pp, &line.Inlines[i], bgImgs, inner)
 			}
 			for _, it := range line.Items {
 				paintItem(dst, pp, it, f, imgs, bgImgs, inner)
@@ -952,7 +952,7 @@ func markerRect(m *layout.Marker) painter.Rect {
 //
 // Padding is spacing, not paint: it is already inside X/W and Y/H because
 // layout reserved it, and nothing extra is drawn for it here.
-func paintInlineFragment(dst *image.RGBA, pp *painter.PixelPainter, fr *layout.InlineFragment, clip image.Rectangle) {
+func paintInlineFragment(dst *image.RGBA, pp *painter.PixelPainter, fr *layout.InlineFragment, bgImgs map[string]image.Image, clip image.Rectangle) {
 	st := fr.Style
 	w, h := int(fr.W), int(fr.H)
 	if st == nil || w <= 0 || h <= 0 {
@@ -967,6 +967,10 @@ func paintInlineFragment(dst *image.RGBA, pp *painter.PixelPainter, fr *layout.I
 		} else {
 			fillRectClipped(pp, r, st.Background, clip)
 		}
+	}
+	if len(st.BackgroundImages) > 0 {
+		bx := image.Rect(x, y, x+w, y+h)
+		paintBackgroundLayers(dst, st, bx, rad, bgImgs, clip)
 	}
 	paintEdges(pp, st.Border, x, y, w, h, rad, fr.First, fr.Last, clip)
 }

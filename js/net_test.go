@@ -543,7 +543,7 @@ func TestNetHelpers(t *testing.T) {
 		t.Fatal("orUndefined passthrough")
 	}
 	// requestInit with a non-object and with an object.
-	m, h, bd := requestInit(goja.Undefined())
+	m, h, bd := requestInit(vm, goja.Undefined())
 	if m != "GET" || len(h) != 0 || bd != "" {
 		t.Fatal("requestInit default")
 	}
@@ -553,7 +553,7 @@ func TestNetHelpers(t *testing.T) {
 	hdr := vm.NewObject()
 	hdr.Set("X", "1")
 	obj.Set("headers", hdr)
-	m2, h2, bd2 := requestInit(obj)
+	m2, h2, bd2 := requestInit(vm, obj)
 	if m2 != "PUT" || bd2 != "b" || h2["X"] != "1" {
 		t.Fatalf("requestInit object: %s %v %s", m2, h2, bd2)
 	}
@@ -653,4 +653,29 @@ func TestResponseConstructor(t *testing.T) {
 		"text=hello",
 		"defaultStatus=200 defaultOk=true",
 	)
+}
+
+// TestHeaderMapFromArgClonesRealHeadersObjectViaForEach proves
+// headerMapFromArg (net.go:720) actually drains a real Headers-like object
+// through its own "forEach" (net.go:735) rather than falling through to the
+// obj.Keys() fallback (net.go:745) — which, for a real Headers instance
+// (newHeaders, whose data lives in a closed-over Go map, never as own JS
+// properties), would enumerate its METHOD names ("get", "set", "forEach",
+// ...) instead of header names, net.go:726-734's own documented reason this
+// branch exists. A header kept here only via the forEach-clone path (never
+// re-set afterward) distinguishes this from the coiSWServer end-to-end test,
+// whose only asserted headers (COOP/COEP) are always re-set explicitly via
+// .set() regardless of whether this clone worked.
+func TestHeaderMapFromArgClonesRealHeadersObjectViaForEach(t *testing.T) {
+	b := newTestWorkerBinder()
+	src := b.newHeaders(map[string]string{"X-Original": "kept"})
+
+	got := headerMapFromArg(b.vm, src)
+
+	if len(got) != 1 {
+		t.Fatalf("got %d header(s) %v, want exactly 1 (the Keys() fallback would enumerate Headers' own methods instead)", len(got), got)
+	}
+	if v := got["x-original"]; v != "kept" {
+		t.Fatalf("got %q for x-original, want %q", v, "kept")
+	}
 }

@@ -554,6 +554,20 @@ func TestCascadeDetailsAuthorOverride(t *testing.T) {
 	}
 }
 
+func TestCascadeClosedDialogIsHidden(t *testing.T) {
+	src := `<html><body><dialog>x</dialog></body></html>`
+	if d := styleOf(t, src, "dialog"); d.Display != DisplayNone {
+		t.Errorf("closed <dialog> = %v, want none", d.Display)
+	}
+}
+
+func TestCascadeOpenDialogIsShown(t *testing.T) {
+	src := `<html><body><dialog open>x</dialog></body></html>`
+	if d := styleOf(t, src, "dialog"); d.Display == DisplayNone {
+		t.Error("an OPEN <dialog> must not be hidden")
+	}
+}
+
 // TestCascadeClipDeclaration covers the `clip: rect(...)` cascade apply
 // branch end-to-end (parse.go's declaration switch, not just parseClipRect
 // in isolation): a recognised rect() sets HasClip/ClipRect, an unrecognised

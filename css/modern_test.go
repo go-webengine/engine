@@ -419,13 +419,13 @@ func TestParseColorOKLabOKLCH(t *testing.T) {
 		in   string
 		want Color
 	}{
-		{"oklab(50% 0 0)", Color{99, 99, 99, 255}},  // matches color-mix(in oklab, white, black)
-		{"oklch(50% 0 0)", Color{99, 99, 99, 255}},  // matches color-mix(in oklch, white, black)
+		{"oklab(50% 0 0)", Color{99, 99, 99, 255}}, // matches color-mix(in oklab, white, black)
+		{"oklch(50% 0 0)", Color{99, 99, 99, 255}}, // matches color-mix(in oklch, white, black)
 		{"oklab(100% 0 0)", Color{255, 255, 255, 255}},
 		{"oklab(0% 0 0)", Color{0, 0, 0, 255}},
 		{"oklch(100% 0 0)", Color{255, 255, 255, 255}},
 		{"oklch(0% 0 0)", Color{0, 0, 0, 255}},
-		{"oklab(0.5 0 0)", Color{99, 99, 99, 255}},  // bare number: same scale as the percentage
+		{"oklab(0.5 0 0)", Color{99, 99, 99, 255}}, // bare number: same scale as the percentage
 		{"oklch(0.5 0 0)", Color{99, 99, 99, 255}},
 		{"oklch(50% 0 0 / 0.5)", Color{99, 99, 99, 128}}, // slash alpha
 		{"oklch(50% 0 0 / 50%)", Color{99, 99, 99, 128}}, // percentage alpha
