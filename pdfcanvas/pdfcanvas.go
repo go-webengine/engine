@@ -304,15 +304,21 @@ func jpegPhoto(img image.Image) (data []byte, ok bool) {
 // Both stop at the first write past limit. A photograph, whose lossless form
 // is many times its JPEG, so costs a fraction of the two encodings.
 func losslessFits(img image.Image, limit int) bool {
-	b := img.Bounds()
-	rgba, ok := img.(*image.RGBA)
-	if !ok {
-		// image/png would write a Gray or a Paletted in one channel.
-		rgba = image.NewRGBA(b)
-		draw.Draw(rgba, b, img, b.Min, draw.Src)
-	}
+	rgba := toRGBA(img)
 	return deflate(&capWriter{left: limit}, rgbSamples(rgba)) == nil ||
 		png.Encode(&capWriter{left: limit}, rgba) == nil
+}
+
+// toRGBA returns img if it is an *image.RGBA, and a copy of it as one if not:
+// image/png would write a Gray or a Paletted in one channel.
+func toRGBA(img image.Image) *image.RGBA {
+	if rgba, ok := img.(*image.RGBA); ok {
+		return rgba
+	}
+	b := img.Bounds()
+	rgba := image.NewRGBA(b)
+	draw.Draw(rgba, b, img, b.Min, draw.Src)
+	return rgba
 }
 
 // rgbSamples is the pixels of img, opaque, without their alpha.

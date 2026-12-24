@@ -86,6 +86,44 @@ func clamp8(v float64) uint8 {
 	return uint8(v)
 }
 
+// TestAsRGBALeavesTransparencyAlone: an RGBA is premultiplied and an NRGBA is
+// not, so one translucent pixel is enough to keep the image as it is.
+//
+// This test and the next come first in the file: the conversions they check
+// are used by the others, which would panic on a wrong one before any
+// assertion could say what it is.
+func TestAsRGBALeavesTransparencyAlone(t *testing.T) {
+	img := flatImage(4, 4)
+	if _, ok := asRGBA(img).(*image.RGBA); !ok {
+		t.Errorf("asRGBA of an opaque NRGBA is a %T, want an *image.RGBA", asRGBA(img))
+	}
+	img.SetNRGBA(3, 3, color.NRGBA{R: 200, A: 128})
+	if got := asRGBA(img); got != image.Image(img) {
+		t.Errorf("asRGBA of a translucent NRGBA is a %T, want the image itself", got)
+	}
+}
+
+// TestToRGBACopiesOnlyOtherTypes: an RGBA is returned as it is, and an image
+// of another type as an RGBA of the same bounds and pixels.
+func TestToRGBACopiesOnlyOtherTypes(t *testing.T) {
+	rgba := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	if got := toRGBA(rgba); got != rgba {
+		t.Error("toRGBA of an RGBA is another image, want the image itself")
+	}
+	grey := image.NewGray(image.Rect(3, 5, 5, 7))
+	grey.SetGray(4, 6, color.Gray{Y: 77})
+	got := toRGBA(grey)
+	if got == nil {
+		t.Fatal("toRGBA of a Gray is nil, want its copy")
+	}
+	if got.Rect != grey.Rect {
+		t.Errorf("bounds = %v, want %v", got.Rect, grey.Rect)
+	}
+	if c, want := got.RGBAAt(4, 6), (color.RGBA{R: 77, G: 77, B: 77, A: 255}); c != want {
+		t.Errorf("pixel = %v, want %v", c, want)
+	}
+}
+
 // TestLargeOpaqueImageIsEmbeddedAsJPEG is the unit-level check on Canvas.Image
 // itself: an opaque image at or above jpegPhotoPixels is re-encoded as JPEG
 // (/DCTDecode) rather than taking pdfkit's default raw-samples-under-
@@ -314,19 +352,6 @@ func TestOpaqueNRGBAIsDrawnFromItsBytes(t *testing.T) {
 				t.Errorf("%.0f allocations for %d pixels, want at most 2000", n, img.Bounds().Dx()*img.Bounds().Dy())
 			}
 		})
-	}
-}
-
-// TestAsRGBALeavesTransparencyAlone: an RGBA is premultiplied and an NRGBA is
-// not, so one translucent pixel is enough to keep the image as it is.
-func TestAsRGBALeavesTransparencyAlone(t *testing.T) {
-	img := flatImage(4, 4)
-	if _, ok := asRGBA(img).(*image.RGBA); !ok {
-		t.Errorf("asRGBA of an opaque NRGBA is a %T, want an *image.RGBA", asRGBA(img))
-	}
-	img.SetNRGBA(3, 3, color.NRGBA{R: 200, A: 128})
-	if got := asRGBA(img); got != image.Image(img) {
-		t.Errorf("asRGBA of a translucent NRGBA is a %T, want the image itself", got)
 	}
 }
 
