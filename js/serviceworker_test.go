@@ -6,6 +6,7 @@ package js
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -229,6 +230,136 @@ func TestServiceWorkerWatchdogInterruptsSecondRunawayListener(t *testing.T) {
 		});
 	`)
 	runSWPageExpectingPromptReturn(t, srv, `
+		navigator.serviceWorker.register('/runaway-sw.js');
+	`)
+}
+
+// TestServiceWorkerSelfRegistrationReflectsLifecycleState covers
+// self.registration (installServiceWorkerGlobals/swRegister,
+// serviceworker.go): the SW's own regObj, built on reg.swb's runtime, starts
+// with installing/waiting/active all null during "install" and flips active
+// to the SW's own absolute script URL only once install has fully resolved
+// -- distinct from (and built on a different *goja.Runtime than) the
+// page-side registration object navigator.serviceWorker.register()'s own
+// promise resolves with. Both report the same scope: the directory of the
+// SW's script.
+func TestServiceWorkerSelfRegistrationReflectsLifecycleState(t *testing.T) {
+	srv := runawaySWServer(t, `
+		self.addEventListener('install', function(e) {
+			console.log('install-scope=' + self.registration.scope);
+			console.log('install-installing=' + self.registration.installing);
+			console.log('install-waiting=' + self.registration.waiting);
+			console.log('install-active=' + self.registration.active);
+			self.registration.update().then(function() {
+				console.log('updated');
+			});
+		});
+		self.addEventListener('activate', function(e) {
+			console.log('activate-active=' + self.registration.active);
+			self.registration.unregister().then(function(ok) {
+				console.log('unregistered=' + ok);
+			});
+		});
+	`)
+	_, logs, res := runSWPage(t, srv, `
+		navigator.serviceWorker.register('/runaway-sw.js').then(function(reg) {
+			console.log('page-scope=' + reg.scope);
+			console.log('page-active=' + reg.active);
+		});
+	`)
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v logs=%v", res, logs)
+	}
+	scriptURL := srv.URL + "/runaway-sw.js"
+	mustHave(t, logs,
+		"install-scope="+srv.URL+"/",
+		"install-installing=null", "install-waiting=null", "install-active=null",
+		"updated",
+		"activate-active="+scriptURL,
+		"unregistered=true",
+		"page-scope="+srv.URL+"/",
+		"page-active="+scriptURL,
+	)
+}
+
+// TestServiceWorkerScopeHasLocationAndURL covers self.location and self.URL
+// (installServiceWorkerGlobals, serviceworker.go): before this fix,
+// ServiceWorkerGlobalScope had neither, so a real SW script using either (a
+// relative URL resolved via `new URL(path, self.location.href)`, the
+// standard pattern) threw a ReferenceError and never reached install/
+// activate. Both must resolve against the SW's own script URL, not the
+// registering page's.
+func TestServiceWorkerScopeHasLocationAndURL(t *testing.T) {
+	srv := runawaySWServer(t, `
+		self.addEventListener('install', function(e) {
+			console.log('href=' + self.location.href);
+			console.log('resolved=' + new URL('other.json', self.location.href).href);
+		});
+	`)
+	_, logs, res := runSWPage(t, srv, `
+		navigator.serviceWorker.register('/runaway-sw.js');
+	`)
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v logs=%v", res, logs)
+	}
+	mustHave(t, logs,
+		"href="+srv.URL+"/runaway-sw.js",
+		"resolved="+srv.URL+"/other.json",
+	)
+}
+
+// TestServiceWorkerControllerChangeFiresOnceAcrossRepeatedClaim covers
+// claimController's own b.swController == reg guard: per its own doc
+// comment, a second clients.claim() call on an
+// already-controlled page must be a no-op, so a page's controllerchange
+// listener fires exactly once even though the SW's activate handler here
+// calls clients.claim() twice.
+func TestServiceWorkerControllerChangeFiresOnceAcrossRepeatedClaim(t *testing.T) {
+	srv := runawaySWServer(t, `
+		self.addEventListener('activate', function(e) {
+			self.clients.claim();
+			self.clients.claim();
+		});
+	`)
+	_, logs, res := runSWPage(t, srv, `
+		navigator.serviceWorker.addEventListener('controllerchange', function() {
+			console.log('controllerchange-fired');
+		});
+		navigator.serviceWorker.register('/runaway-sw.js').then(function(reg) {
+			console.log('controller=' + navigator.serviceWorker.controller);
+		});
+	`)
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v logs=%v", res, logs)
+	}
+	count := 0
+	for _, l := range logs {
+		if strings.Contains(l, "controllerchange-fired") {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("controllerchange fired %d times, want exactly 1 (clients.claim() must be idempotent); logs=%v", count, logs)
+	}
+	mustHave(t, logs, "controller="+srv.URL+"/runaway-sw.js")
+}
+
+// TestServiceWorkerWatchdogInterruptsSecondRunawayControllerChangeListener is
+// fireControllerChange's own copy of the same dispatch-loop gap
+// TestServiceWorkerWatchdogInterruptsSecondRunawayListener
+// and TestServiceWorkerWatchdogInterruptsSecondRunawayFetchListener each cover
+// for their own loops: without its own pre-call b.expired() check, a first runaway controllerchange listener's callSafely would clear
+// the already-fired interrupt and leave a second runaway one to hang
+// unbounded on the same spent budget.
+func TestServiceWorkerWatchdogInterruptsSecondRunawayControllerChangeListener(t *testing.T) {
+	srv := runawaySWServer(t, `
+		self.addEventListener('activate', function(e) {
+			self.clients.claim();
+		});
+	`)
+	runSWPageExpectingPromptReturn(t, srv, `
+		navigator.serviceWorker.addEventListener('controllerchange', function() { while (true) {} });
+		navigator.serviceWorker.addEventListener('controllerchange', function() { while (true) {} });
 		navigator.serviceWorker.register('/runaway-sw.js');
 	`)
 }

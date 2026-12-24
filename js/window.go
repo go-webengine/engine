@@ -69,6 +69,7 @@ func (b *binder) install() {
 	b.installStubs(g)
 	b.installConstructors(g)
 	b.installNet(g)
+	b.installCaches(g)
 	b.installCrypto(g)
 	b.installEncoding(g)
 	b.installURLSearchParams(g)

@@ -4,6 +4,7 @@
 package js
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -298,7 +299,7 @@ func TestServiceWorkerSecondReloadWhenAlreadyIsolatedStaysTrue(t *testing.T) {
 // --- headerFromResponseObject edge cases (serviceworker.go:258,262,266) ---
 
 func newTestWorkerBinder() *binder {
-	return newWorkerBinder(Options{}, time.Now().Add(time.Minute), nil)
+	return newWorkerBinder(Options{Ctx: context.Background()}, time.Now().Add(time.Minute), nil)
 }
 
 // headerFromResponseObjectRecovering calls headerFromResponseObject and turns

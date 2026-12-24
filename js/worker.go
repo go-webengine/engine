@@ -4,6 +4,7 @@
 package js
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"sync"
@@ -49,11 +50,30 @@ type jsWorker struct {
 	ready  chan struct{} // closed once the top-level script has finished
 	done   chan struct{} // closed when w.run actually RETURNS, see stopWorkers
 	stop   sync.Once
+	cancel context.CancelFunc // cancels wb.opt.Ctx, see kill
 
 	mainMu    sync.Mutex
 	mainInbox []clonedValue // worker->main messages, delivered by drainWorkerInboxes
 
 	res Result // the worker's own script/timer tally (diagnostics only)
+}
+
+// close tells w to stop once the script it is running, if any, returns: no
+// further message or timer is delivered. Safe to call from any goroutine.
+func (w *jsWorker) close() {
+	w.wb.closing.Store(true)
+	w.stop.Do(func() { close(w.stopCh) })
+}
+
+// kill is close, and stops the running script too, by cancelling w's context. A
+// bare interrupt would not do: the worker clears it before its next callback
+// (resetInterrupt), so one arriving between two callbacks would be lost, while
+// interruptReason sees the context. Nor would it reach a network request, a
+// WebAssembly call or the Workers w started, which the context does.
+func (w *jsWorker) kill() {
+	w.close()
+	w.cancel()
+	w.wb.interrupt("worker stopped")
 }
 
 // workerTask is one main->worker postMessage delivery.
@@ -144,6 +164,7 @@ func (w *jsWorker) installWorkerGlobals() {
 	// being added here, the same bar installCrypto's own fix was held to.
 	wb.installEncoding(g)
 	wb.installNet(g)
+	wb.installCaches(g)
 	wb.installURL(g)
 	wb.installURLSearchParams(g)
 	wb.installIntl(g)
@@ -232,7 +253,7 @@ func (w *jsWorker) installWorkerGlobals() {
 		func() goja.Value { return orUndefined(wb.onHandler(wb.windowNode, "error")) },
 		func(v goja.Value) { wb.setOnHandler(wb.windowNode, "error", v) })
 	g.Set("close", func(goja.FunctionCall) goja.Value {
-		w.stop.Do(func() { close(w.stopCh) })
+		w.close()
 		return goja.Undefined()
 	})
 	// importScripts (HTML Standard §10.3.4, WorkerGlobalScope): the one
@@ -313,17 +334,7 @@ func (b *binder) runRethrow(src, name string) error {
 	if err != nil {
 		return err
 	}
-	b.vm.ClearInterrupt()
-	if b.opt.Ctx.Err() != nil {
-		b.vm.Interrupt("context cancelled")
-	}
-	// Same re-arm as callSafely (js.go) for the wall-clock budget: a
-	// ServiceWorker's own top-level script runs through this path, and the
-	// watchdog's one-shot interrupt may already have fired and been cleared
-	// by an earlier entry into this VM before the budget actually ran out.
-	if b.expired() {
-		b.vm.Interrupt("script budget exceeded")
-	}
+	b.resetInterrupt()
 	_, err = b.vm.RunProgram(prog)
 	return err
 }
@@ -363,6 +374,10 @@ func (w *jsWorker) run(src, name string) {
 	// this goroutine has genuinely stopped touching w.wb before anything
 	// else frees what w.wb owns.
 	defer close(w.done)
+	// A worker's deadman never moves, unlike a session's: one timer will do.
+	watchdog := time.AfterFunc(time.Until(w.wb.deadman), w.wb.interruptIfOver)
+	defer watchdog.Stop()
+	defer context.AfterFunc(w.wb.opt.Ctx, w.wb.interruptIfOver)()
 	// Deliberately does NOT drain w.wb's timers here, before close(w.ready):
 	// the constructor (newWorker) blocks on w.ready and only then returns
 	// the Worker object, so the calling script's very next line is almost
@@ -391,12 +406,14 @@ func (w *jsWorker) run(src, name string) {
 	// code, like Session.Done's own now-removed pageDoneResult nil-check.
 	ticker := time.NewTicker(workerTickInterval)
 	defer ticker.Stop()
-	for {
+	// The condition matters when a message is waiting as well: select would
+	// then pick between it and stopCh at random.
+	for !w.wb.closing.Load() {
 		select {
 		case task := <-w.inbox:
 			w.deliver(task)
 		case <-ticker.C:
-			if w.wb.expired() {
+			if w.wb.interruptReason() != "" {
 				return
 			}
 			w.wb.drainTimers(&w.res)
@@ -498,11 +515,20 @@ func (b *binder) newWorker(call goja.ConstructorCall) *goja.Object {
 	if abs, ok := resolveURL(b.opt.PageURL, scriptArg); ok {
 		workerOpt.PageURL = abs
 	}
+	// During an event that outlives b's context, that context is over already:
+	// the Worker needs one that kill can still cancel.
+	parent := b.opt.Ctx
+	if b.outlivesCtx {
+		parent = context.WithoutCancel(parent)
+	}
+	var cancel context.CancelFunc
+	workerOpt.Ctx, cancel = context.WithCancel(parent)
 	root := b.rootBinder
 	if root == nil {
 		root = b
 	}
 	w := &jsWorker{
+		cancel:      cancel,
 		wb:          newWorkerBinder(workerOpt, b.deadman, root),
 		wrapperNode: wrapperNode,
 		inbox:       make(chan workerTask, workerInboxCap),
@@ -514,10 +540,20 @@ func (b *binder) newWorker(call goja.ConstructorCall) *goja.Object {
 	b.workers = append(b.workers, w)
 
 	go w.run(src, call.Argument(0).String())
-	select {
-	case <-w.ready:
-	case <-time.After(time.Until(b.deadman)):
-		w.stop.Do(func() { close(w.stopCh) })
+	// b may itself be a Worker that is being stopped. It has to notice while it
+	// waits: whoever stops it reads b.workers soon after.
+	stopped := time.NewTicker(workerTickInterval)
+	defer stopped.Stop()
+	for waiting := true; waiting; {
+		select {
+		case <-w.ready:
+			waiting = false
+		case <-stopped.C:
+			if b.interruptReason() != "" {
+				w.kill()
+				waiting = false
+			}
+		}
 	}
 	// Deliberately NOT drained here directly: the worker's own top-level
 	// script can (and commonly does — a "ready"/handshake message is an
@@ -535,7 +571,7 @@ func (b *binder) newWorker(call goja.ConstructorCall) *goja.Object {
 		return goja.Undefined()
 	})
 	o.Set("terminate", func(goja.FunctionCall) goja.Value {
-		w.stop.Do(func() { close(w.stopCh) })
+		w.kill()
 		return goja.Undefined()
 	})
 	return o
@@ -611,6 +647,10 @@ func (b *binder) drainWorkerInboxes() {
 	}
 }
 
+// workerStopGrace is how long stopWorkers waits for a worker to return once
+// its script has been interrupted.
+const workerStopGrace = 250 * time.Millisecond
+
 // stopWorkers terminates every live worker this binder created — called by
 // Session.Close so a render never leaks a worker goroutine past its own
 // session's lifetime. Recurses into each worker's OWN stopWorkers too — a
@@ -620,9 +660,8 @@ func (b *binder) drainWorkerInboxes() {
 // goroutine, GPU device and SharedArrayBuffer registry entries past the
 // session's lifetime.
 //
-// Waits for w.run to actually RETURN (bounded by the SAME deadman every
-// worker is already bound by) before touching anything w.wb owns — a real,
-// previously-shipped bug, not a hypothetical: closing w.stopCh is only a
+// Waits for w.run to actually RETURN, until deadman at most, before touching
+// anything w.wb owns — a real, previously-shipped bug, not a hypothetical: closing w.stopCh is only a
 // SIGNAL, observed at the top of w.run's own select loop between units of
 // work; a worker whose top-level script is still inside a long synchronous
 // call (a real-hardware GPU dispatch's own blocking wait, in particular) is
@@ -637,21 +676,31 @@ func (b *binder) drainWorkerInboxes() {
 // dispatches ran long enough to reliably land inside this window; an
 // earlier go-macos/metal fix (AutoreleasePool wrapping) addressed a real
 // but DIFFERENT gap and did not touch this one.
-func (b *binder) stopWorkers() {
+//
+// deadman is the closing session's, for nested workers too: their own may be a
+// late event's, which the session does not wait for.
+func (b *binder) stopWorkers(deadman time.Time) {
 	for _, w := range b.workers {
-		w.stop.Do(func() { close(w.stopCh) })
+		w.close()
 		select {
 		case <-w.done:
-		case <-time.After(time.Until(b.deadman)):
+		case <-time.After(time.Until(deadman)):
 			// Past the render's own deadline with the worker still not
-			// having returned (stuck in an unbounded native call, not
-			// merely a slow one) — proceeding anyway matches every other
-			// deadman-bounded wait in this file; the alternative is an
+			// having returned: stop its script. That ends an endless JS
+			// loop; a worker stuck in a native call does not notice, and
+			// proceeding anyway after the grace period matches every other
+			// deadman-bounded wait in this file — the alternative is an
 			// unkillable goroutine holding Session.Close open forever.
+			w.kill()
+			select {
+			case <-w.done:
+			case <-time.After(workerStopGrace):
+			}
 		}
-		w.wb.stopWorkers()
+		w.wb.stopWorkers(deadman)
 		w.wb.forgetSharedBuffers()
 		w.wb.forgetWasmMemories()
 		w.wb.closeGPUDevices()
+		w.cancel()
 	}
 }
