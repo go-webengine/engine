@@ -37,10 +37,21 @@ func (l *layouter) cssPx(v float64) float64 {
 // caller has l.cbH set for the box it sizes.
 func (l *layouter) autoReplacedWidth(st *css.Style, iw, ih float64) float64 {
 	h, ok := usedHeight(st, st.Border.Widths(), 0, 0, l.cbH, l.cbHDefinite)
-	if !ok || iw <= 0 || ih <= 0 {
+	rw, rh, ratio := replacedRatio(st, iw, ih)
+	if !ok || !ratio {
 		return iw
 	}
-	return h * iw / ih
+	return h * rw / rh
+}
+
+// replacedRatio is the ratio, rw to rh, that ties the width and height of a
+// replaced element of natural size iw x ih: the aspect-ratio of its style, else
+// its natural one, if it has one (CSS Sizing 4, aspect-ratio).
+func replacedRatio(st *css.Style, iw, ih float64) (rw, rh float64, ok bool) {
+	if st.AspectRatio > 0 {
+		return st.AspectRatio, 1, true
+	}
+	return iw, ih, iw > 0 && ih > 0
 }
 
 // isolatedWidth is the content width to lay node out at with layoutIsolated,
@@ -86,11 +97,12 @@ func (l *layouter) blockReplacedStyle(node *dom.Node, st *css.Style) *css.Style 
 
 // replacedHeight is the used content height of a replaced element of natural
 // size iw x ih drawn w wide: its own height when that is definite, else the one
-// its ratio gives, else the natural one.
-func (l *layouter) replacedHeight(st *css.Style, iw, ih, w float64) float64 {
+// its natural ratio gives, else the natural one.
+func (l *layouter) replacedHeight(iw, ih, w float64) float64 {
 	switch {
-	case !st.Height.Auto && l.ownHDefinite:
-		// place resolved it already, box-sizing included (usedHeight).
+	case l.ownHDefinite:
+		// place resolved it already, box-sizing and aspect-ratio included
+		// (usedHeight), so the picture has the height of its box.
 		return l.ownH
 	case iw > 0 && ih > 0 && w != iw:
 		return ih * w / iw

@@ -462,7 +462,7 @@ func (l *layouter) contents(box *Box, node *dom.Node, st *css.Style, cx, cw, top
 	// flex/grid/table display dispatch. It fills the content width: place has
 	// already resolved that from the natural size and the CSS one.
 	if w, h, ok := l.replacedSize(node); ok {
-		dh := l.replacedHeight(st, w, h, cw)
+		dh := l.replacedHeight(w, h, cw)
 		b.commit()
 		item := &InlineItem{Image: node, Style: st, ImgW: w, ImgH: h,
 			Width: cw, Ascent: dh, LineHeight: dh, X: cx, Y: b.y}
@@ -940,8 +940,7 @@ func widthBound(l css.Length, cw, extra float64, bs css.BoxSizing) (float64, boo
 // basis); contentW is already in content-box terms (resolveWidths' own
 // box-sizing adjustment already applied), so no further box-sizing correction
 // is needed for the aspect-ratio branch. Only width-known/height-auto is
-// resolved — see css.Style.AspectRatio's own doc comment for why the reverse
-// direction isn't attempted.
+// resolved here; autoReplacedWidth has the reverse, for replaced elements.
 //
 // A percentage height resolves against cbH, the containing block's height,
 // when cbDefinite (CSS 2.1 §10.5); otherwise it computes to auto.
@@ -1911,21 +1910,22 @@ func (l *layouter) imageSize(el *dom.Node) (float64, float64) {
 // HEIGHT is available/meaningful at this call site, unlike width's own `cw`
 // parameter — and `max-height` has no confirmed real caller yet either.
 //
-// An element with a zero natural dimension (`<canvas width="0">`) has no
-// ratio: an auto dimension is then the natural one, whatever the other is.
+// The ratio is that of the style's aspect-ratio when it gives one, else the
+// natural one (replacedRatio). An element with a zero natural dimension
+// (`<canvas width="0">`) and no aspect-ratio has no ratio: an auto dimension is then the natural one, whatever the other is.
 func resolvedReplacedSize(st *css.Style, iw, ih, cw float64) (float64, float64) {
 	if st == nil {
 		return iw, ih
 	}
-	ratio := iw > 0 && ih > 0
+	rw, rh, ratio := replacedRatio(st, iw, ih)
 	heightExplicit := explicitPxHeight(st)
 	w := iw
 	switch {
 	case !st.Width.Auto && (!st.Width.IsPercent || cw > 0):
 		w = max(st.Width.Resolve(cw), 0) // `width: 0` is a width too
 	case st.Width.Auto && heightExplicit && ratio:
-		// §10.3.2 rule 2: width auto, height not auto, intrinsic ratio present.
-		w = st.Height.Px * iw / ih
+		// §10.3.2 rule 2: width auto, height not auto, ratio present.
+		w = st.Height.Px * rw / rh
 	}
 	if !st.MaxWidth.Auto && (!st.MaxWidth.IsPercent || cw > 0) {
 		w = min(w, max(st.MaxWidth.Resolve(cw), 0))
@@ -1933,10 +1933,10 @@ func resolvedReplacedSize(st *css.Style, iw, ih, cw float64) (float64, float64) 
 	if heightExplicit {
 		return w, st.Height.Px
 	}
-	if w == iw || !ratio {
-		return w, ih
+	if !ratio || w == rw && ih == rh {
+		return w, ih // no ratio, or the natural size as it is
 	}
-	return w, ih * w / iw
+	return w, rh * w / rw
 }
 
 // attrFloat reads a size attribute: 0 when there is none, or when it is not a

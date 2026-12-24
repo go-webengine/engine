@@ -729,6 +729,53 @@ func TestApplyProperties(t *testing.T) {
 	apply("unknown-prop", "x", 16)  // unknown ignored
 }
 
+// TestApplyNegativeSizes: a negative size is invalid and leaves the one before
+// it, but the negative result of a calc() is 0 of the same kind.
+func TestApplyNegativeSizes(t *testing.T) {
+	for prop, get := range map[string]func(*Style) Length{
+		"width":      func(s *Style) Length { return s.Width },
+		"min-width":  func(s *Style) Length { return s.MinWidth },
+		"max-width":  func(s *Style) Length { return s.MaxWidth },
+		"height":     func(s *Style) Length { return s.Height },
+		"min-height": func(s *Style) Length { return s.MinHeight },
+		"max-height": func(s *Style) Length { return s.MaxHeight },
+	} {
+		for _, c := range []struct {
+			value string
+			want  Length
+		}{
+			{"-5px", Length{Px: 7}},
+			{"-5%", Length{Px: 7}},
+			{"-1em", Length{Px: 7}},
+			{"nan%", Length{Px: 7}},
+			{"-5px calc(1px)", Length{Px: 7}},
+			{"calc(1px) -5px", Length{Px: 7}},
+			{"0", Length{}},
+			{"5px", Length{Px: 5}},
+			{"50%", Length{Percent: 0.5, IsPercent: true}},
+			{"auto", Length{Auto: true}},
+			{"calc(5px - 15px)", Length{}},
+			{" CALC(5px - 15px) ", Length{}},
+			{"calc(10% - 40%)", Length{IsPercent: true}},
+			{"calc(15px - 5px)", Length{Px: 10}},
+			{"calc(var(--gap) - 15px)", Length{}},
+		} {
+			s := initialStyle()
+			s.apply(Declaration{Property: prop, Value: "7px"}, 16, nil)
+			if v, ok := resolveDeclValueScheme(prop, c.value, map[string]string{"--gap": "5px"}, false); ok {
+				s.apply(Declaration{Property: prop, Value: v}, 16, nil)
+			}
+			if got := get(&s); got != c.want {
+				t.Errorf("%s: %s = %+v, want %+v", prop, c.value, got, c.want)
+			}
+		}
+	}
+	// A property whose range is not [0,∞] keeps its negative calc().
+	if v, ok := resolveDeclValueScheme("margin-left", "calc(5px - 15px)", nil, false); !ok || v != "-10px" {
+		t.Errorf("margin-left: calc(5px - 15px) = %q, %v, want -10px", v, ok)
+	}
+}
+
 // TestApplyAspectRatio covers `aspect-ratio`'s own parseAspectRatio grammar:
 // a bare number, a "<W>/<H>" ratio, "auto" and any unparseable value all
 // resetting AspectRatio to 0 (see css.Style.AspectRatio's own doc comment for
@@ -751,7 +798,7 @@ func TestApplyAspectRatio(t *testing.T) {
 	}
 	// Re-set a real ratio, then confirm each unparseable form resets to 0
 	// rather than leaving the PREVIOUS ratio in effect.
-	for _, bad := range []string{"not-a-ratio", "16/0", "0/9", "-1", "16/"} {
+	for _, bad := range []string{"not-a-ratio", "16/0", "0/9", "-1", "16/", "nan", "inf", "1/inf", "1/nan", "1e300/1e-300", "1e300", "1e-300", "3e9", "1/3e9"} {
 		apply("2/1")
 		if s.AspectRatio == 0 {
 			t.Fatalf("setup: aspect-ratio 2/1 should have set a non-zero ratio")

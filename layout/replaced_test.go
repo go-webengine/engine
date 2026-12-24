@@ -431,6 +431,53 @@ func TestReplacedPercentageHeight(t *testing.T) {
 	}
 }
 
+// TestReplacedAspectRatio: aspect-ratio takes the place of the natural ratio of
+// a replaced element, whichever of its sizes leads, and the picture has the
+// size of its box.
+func TestReplacedAspectRatio(t *testing.T) {
+	const block, inline = "display:block;", ""
+	for _, c := range []struct {
+		name, display, parent, css string
+		w, h                       float64
+	}{
+		{"width leads", block, "", "width:80px;aspect-ratio:1", 80, 80},
+		{"height leads", block, "", "height:80px;aspect-ratio:1", 80, 80},
+		{"percentage height leads", block, "height:200px", "height:50%;aspect-ratio:1/2", 50, 100},
+		{"natural width leads", block, "", "aspect-ratio:1", 100, 100},
+		{"both sizes", block, "", "width:30px;height:80px;aspect-ratio:1", 30, 80},
+		{"max-width", block, "", "height:80px;max-width:20px;aspect-ratio:1", 20, 80},
+		{"auto", block, "", "height:80px;aspect-ratio:auto 1/1", 160, 80},
+		{"negative height", block, "", "height:-5px", 100, 50},
+		{"float, height leads", "float:left;", "", "height:80px;aspect-ratio:1", 80, 80},
+		{"absolute, height leads", "position:absolute;", "", "height:80px;aspect-ratio:1", 80, 80},
+		{"flex row, height leads", inline, "display:flex;align-items:flex-start", "height:80px;aspect-ratio:1", 80, 80},
+		{"flex row, width leads", inline, "display:flex;align-items:flex-start", "width:80px;aspect-ratio:1", 80, 80},
+		{"inline, width leads", inline, "", "width:80px;aspect-ratio:1", 80, 80},
+		{"inline, height leads", inline, "", "height:80px;aspect-ratio:1", 80, 80},
+		{"inline, natural width leads", inline, "", "aspect-ratio:1", 100, 100},
+		{"inline, ratio of the natural width", inline, "", "aspect-ratio:100", 100, 1},
+		{"inline, both sizes", inline, "", "width:30px;height:80px;aspect-ratio:1", 30, 80},
+		{"inline, natural", inline, "", "", 100, 50},
+	} {
+		for _, tag := range []string{"img", "canvas"} {
+			t.Run(c.name+"/"+tag, func(t *testing.T) {
+				box := layoutHTML(t, `<html><body style="margin:0"><div style="width:400px;`+c.parent+`"><`+tag+
+					` width="100" height="50" style="width:auto;height:auto;`+c.display+c.css+`"></`+tag+`></div></body></html>`, 1024)
+				it := findImageItem(box, tag)
+				if it == nil {
+					t.Fatal("no item")
+				}
+				assertF(t, "picture width", it.Width, c.w)
+				assertF(t, "picture height", it.LineHeight, c.h)
+				if b := findBox(box, tag); b != nil {
+					assertF(t, "box width", b.W, c.w)
+					assertF(t, "box height", b.H, c.h)
+				}
+			})
+		}
+	}
+}
+
 // TestReplacedContributionOfAPercentageHeight: a contribution is asked for
 // before the containing block of the element is known, so the height that is
 // definite at that time is not the one its percentage is of.

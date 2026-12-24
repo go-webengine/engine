@@ -10,6 +10,7 @@
 package css
 
 import (
+	"math"
 	"strconv"
 	"strings"
 
@@ -830,10 +831,10 @@ type Style struct {
 	// image-placeholder wrapper divs (tailwindcss.com's blog/changelog cover
 	// images) size themselves ENTIRELY via `aspect-ratio` plus a resolved
 	// width, with no explicit height at all — reserving the correct space
-	// before the image itself loads, to avoid a layout shift. Only the
-	// width-known/height-auto direction is resolved (see usedHeight); the
-	// reverse (height known, width auto) has no confirmed real caller and is
-	// not attempted.
+	// before the image itself loads, to avoid a layout shift. The
+	// width-known/height-auto direction is resolved for any box (see
+	// usedHeight); the reverse (height known, width auto) only for a replaced
+	// element, whose natural ratio it replaces.
 	AspectRatio float64
 	// ObjectFit controls how a replaced element's OWN content (the loaded
 	// image bitmap) is scaled into its box when the two aspect ratios don't
@@ -2149,6 +2150,16 @@ func parseLength(s string, emRef float64) (Length, bool) {
 	return Length{Px: f * scale}, true
 }
 
+// parseSize is parseLength for the box sizes (width, height and their min- and
+// max-), where a negative value is invalid (CSS 2.1 §10.2, §10.4, §10.5, §10.7).
+func parseSize(s string, emRef float64) (Length, bool) {
+	l, ok := parseLength(s, emRef)
+	if !ok || !(l.Px >= 0 && l.Percent >= 0) { // NaN% is not a size either
+		return Length{}, false
+	}
+	return l, true
+}
+
 // resolveFontSizeLength resolves a font-size value to a definite px number —
 // the "eager" resolution font-size has always needed (there is no later
 // layout pass to resolve it against, unlike width/margin/padding's own
@@ -2263,12 +2274,18 @@ func parseAspectRatio(v string) (float64, bool) {
 	if err != nil || wf <= 0 {
 		return 0, false
 	}
-	if !ok {
-		return wf, true
+	hf := 1.0
+	if ok {
+		hf, err = strconv.ParseFloat(strings.TrimSpace(h), 64)
+		if err != nil || hf <= 0 {
+			return 0, false
+		}
 	}
-	hf, err := strconv.ParseFloat(strings.TrimSpace(h), 64)
-	if err != nil || hf <= 0 {
-		return 0, false
+	// ParseFloat takes "Inf" and "NaN", and a finite ratio may still turn a size
+	// into one no box can have: such a ratio is as degenerate as 1/0, which
+	// behaves as auto (CSS Sizing 4, aspect-ratio).
+	if r := wf / hf; r >= 1.0/math.MaxInt32 && r <= math.MaxInt32 {
+		return r, true
 	}
-	return wf / hf, true
+	return 0, false
 }

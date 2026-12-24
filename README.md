@@ -1210,8 +1210,8 @@ PNGs, measured vs headless Chrome) is in [`FIDELITY.md`](FIDELITY.md) and
   The attributes follow HTML's integer rules, so `width="4px"` is 4.
 - **Size of a canvas or image in the page** (2026-12-24): a canvas is laid
   out at its bitmap's size, 300×150 by default. A CSS width or height set
-  alone keeps its ratio, except a percentage height on an inline one.
-  A `display:block` image or canvas uses its natural width, so `margin:auto`
+  alone keeps its ratio, or the one `aspect-ratio` gives, except a percentage
+  height on an inline one, or in a grid item or table cell. A `display:block` image or canvas uses its natural width, so `margin:auto`
   centres it. `width:0` and `height:0` are honoured.
 
 **Honest limits (not overclaimed)**

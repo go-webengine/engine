@@ -71,10 +71,47 @@ func resolveDeclValueScheme(prop, value string, props map[string]string, dark bo
 	if !ok {
 		return "", false
 	}
+	if isSizeProperty(prop) && isWholeCalc(value) {
+		v = clampNegativeSize(v)
+	}
 	if isColorValuedProperty(prop) {
 		v = expandSystemColors(v)
 	}
 	return resolveLightDark(v, dark)
+}
+
+// isSizeProperty reports whether prop is one of the box sizes, whose range is
+// [0,∞] (CSS 2.1 §10.2, §10.4, §10.5, §10.7).
+func isSizeProperty(prop string) bool {
+	switch prop {
+	case "width", "min-width", "max-width", "height", "min-height", "max-height":
+		return true
+	}
+	return false
+}
+
+// isWholeCalc reports whether value is one calc() call and nothing else.
+func isWholeCalc(value string) bool {
+	value = strings.TrimSpace(value)
+	if findCalcFunc(value, 0) != 0 {
+		return false
+	}
+	end, ok := matchParen(value, len("calc"))
+	return ok && end == len(value)-1
+}
+
+// clampNegativeSize brings the result of a calc() into the range of a size: a
+// negative one is 0, where a negative literal is invalid (CSS Values 4, range checking).
+// It keeps the kind, since a percentage may turn out to be auto.
+func clampNegativeSize(v string) string {
+	v = strings.TrimSpace(v)
+	switch {
+	case !strings.HasPrefix(v, "-"):
+		return v
+	case strings.HasSuffix(v, "%"):
+		return "0%"
+	}
+	return "0px"
 }
 
 // resolveClipPathValue is resolveDeclValueScheme for `clip-path` specifically:

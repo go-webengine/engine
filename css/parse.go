@@ -969,7 +969,7 @@ func (s *Style) apply(d Declaration, emRef float64, parent *Style, vw ...float64
 	case "list-style":
 		applyListStyle(s, v)
 	case "width":
-		if l, ok := parseLength(v, emRef); ok {
+		if l, ok := parseSize(v, emRef); ok {
 			s.Width = l
 			s.WidthSizing = SizeNone
 		} else {
@@ -983,29 +983,29 @@ func (s *Style) apply(d Declaration, emRef float64, parent *Style, vw ...float64
 			}
 		}
 	case "min-width":
-		if l, ok := parseLength(v, emRef); ok {
+		if l, ok := parseSize(v, emRef); ok {
 			s.MinWidth = l
 		} else if lv == "none" {
 			s.MinWidth = Length{Auto: true}
 		}
 	case "max-width":
-		if l, ok := parseLength(v, emRef); ok {
+		if l, ok := parseSize(v, emRef); ok {
 			s.MaxWidth = l
 		} else if lv == "none" {
 			s.MaxWidth = Length{Auto: true}
 		}
 	case "height":
-		if l, ok := parseLength(v, emRef); ok {
+		if l, ok := parseSize(v, emRef); ok {
 			s.Height = l
 		}
 	case "min-height":
-		if l, ok := parseLength(v, emRef); ok {
+		if l, ok := parseSize(v, emRef); ok {
 			s.MinHeight = l
 		} else if lv == "none" {
 			s.MinHeight = Length{Auto: true}
 		}
 	case "max-height":
-		if l, ok := parseLength(v, emRef); ok {
+		if l, ok := parseSize(v, emRef); ok {
 			s.MaxHeight = l
 		} else if lv == "none" {
 			s.MaxHeight = Length{Auto: true}
