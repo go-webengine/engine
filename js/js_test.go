@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -47,13 +48,30 @@ func runJS(t *testing.T, htmlSrc string) (*dom.Node, []string, Result) {
 // only after at least one later event-loop tick, unlike every other fetch
 // in this package (which resolves synchronously, from JS's own
 // perspective). A single runJS/Run pass cannot observe that later tick.
+//
+// A Worker logs from its own goroutine: Options.Log calls never overlap each
+// other, but they do overlap the test. check therefore runs under the lock
+// opt.Log is called under, and may read what opt.Log writes.
 func settleUntil(t *testing.T, root *dom.Node, opt Options, timeout time.Duration, check func() bool) Result {
 	t.Helper()
+	var mu sync.Mutex
+	if log := opt.Log; log != nil {
+		opt.Log = func(s string) {
+			mu.Lock()
+			defer mu.Unlock()
+			log(s)
+		}
+	}
+	checked := func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return check()
+	}
 	sess := Begin(root, opt)
 	defer sess.Close()
 	sess.RunInitial()
 	deadline := time.Now().Add(timeout)
-	for !check() {
+	for !checked() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out after %v waiting for condition", timeout)
 		}

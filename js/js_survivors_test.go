@@ -48,7 +48,7 @@ func mustNotPanic(t *testing.T, label string, fn func()) {
 // "every remaining job is a not-yet-due interval repeat" guard falls through
 // to b.jobs[best] with best == -1, an index-out-of-range panic.
 func TestDrainTimersReturnsWhenOnlyNotYetDueRepeatsRemain(t *testing.T) {
-	b := &binder{deadman: time.Now().Add(time.Hour)}
+	b := &binder{deadman: time.Now().Add(time.Hour), opt: Options{Ctx: context.Background()}}
 	b.jobs = []timerJob{{
 		id:      1,
 		repeat:  true,

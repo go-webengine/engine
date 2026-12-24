@@ -125,7 +125,11 @@ func (b *binder) fireControllerChange() {
 // running. A panic out of the worker's script is returned as an error.
 // Calls never nest: a ServiceWorker cannot register another one, and page
 // code does not run while a ServiceWorker does.
+//
+// The worker runs under b's budget of the moment, not the one it was
+// registered under: a host event may have brought another since.
 func (b *binder) inServiceWorker(swb *binder, fn func() error) (err error) {
+	swb.deadman, swb.outlivesCtx = b.deadman, b.outlivesCtx
 	b.setRunningServiceWorker(swb)
 	defer b.setRunningServiceWorker(nil)
 	defer func() {

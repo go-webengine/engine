@@ -157,27 +157,34 @@ type EventInit struct {
 // Bubbles (see binder.dispatch) and reports whether a listener called
 // preventDefault(), so a caller (e.g. native form submission) can honor it.
 // Contained against a listener panic, like every other script execution
-// path in this package. An event that arrives after the session's budget is
-// spent, or its context cancelled, is still delivered, and may itself run for
-// up to Options.Timeout.
+// path in this package. The event may run for up to Options.Timeout, whether or
+// not the session's budget is spent or its context cancelled; what it leaves
+// pending for RunPending shares that time.
 func (s *Session) Dispatch(n *dom.Node, typ string, init EventInit) (defaultPrevented bool) {
-	var ev *goja.Object
+	// All of it runs under the event's budget: the page can put accessors on
+	// the event, or on Object.prototype, so any property may run a script.
 	s.guard(func() {
-		ev = s.b.newEvent(typ)
-		ev.Set("bubbles", init.Bubbles)
-		ev.Set("cancelable", init.Cancelable)
-		if init.Key != "" {
-			ev.Set("key", init.Key)
-		}
-		if init.Data != "" {
-			ev.Set("data", init.Data)
-		}
-		if init.InputType != "" {
-			ev.Set("inputType", init.InputType)
-		}
-		s.b.withEventBudget(func() { s.b.dispatch(n, typ, ev) })
+		s.b.withEventBudget(func() {
+			ev := s.b.newEvent(typ)
+			ev.Set("bubbles", init.Bubbles)
+			ev.Set("cancelable", init.Cancelable)
+			if init.Key != "" {
+				ev.Set("key", init.Key)
+			}
+			if init.Data != "" {
+				ev.Set("data", init.Data)
+			}
+			if init.InputType != "" {
+				ev.Set("inputType", init.InputType)
+			}
+			s.b.dispatch(n, typ, ev)
+			// Nil once a listener has deleted it.
+			if v := ev.Get("defaultPrevented"); v != nil {
+				defaultPrevented = v.ToBoolean()
+			}
+		})
 	})
-	return ev != nil && ev.Get("defaultPrevented").ToBoolean()
+	return defaultPrevented
 }
 
 // RunInitial executes every page <script> in document order, then dispatches
@@ -252,13 +259,18 @@ func (s *Session) DispatchLifecycle() {
 // TestSettleFixpointCap's bounded-passes guarantee) — reporting "pending"
 // keeps the existing one-generation-per-pass pacing: the NEXT call to
 // RunPending (from the next outer iteration) is what actually runs it.
+//
+// After a Dispatch or an Eval it runs under what is left of that call's budget
+// (Options.Timeout from its start), and under the session's own otherwise.
 func (s *Session) RunPending() (ran bool) {
 	s.guard(func() {
-		before := s.res.ScriptsRun + s.res.ScriptsFailed
-		s.b.runScripts(&s.res)
-		s.b.drainTimers(&s.res)
-		s.b.finishReload(&s.res)
-		ran = s.res.ScriptsRun+s.res.ScriptsFailed > before || s.b.hasPendingScripts()
+		s.b.withPendingBudget(func() {
+			before := s.res.ScriptsRun + s.res.ScriptsFailed
+			s.b.runScripts(&s.res)
+			s.b.drainTimers(&s.res)
+			s.b.finishReload(&s.res)
+			ran = s.res.ScriptsRun+s.res.ScriptsFailed > before || s.b.hasPendingScripts()
+		})
 	})
 	return ran
 }
@@ -269,7 +281,8 @@ func (s *Session) Result() Result { return s.res }
 // Done reports whether the page has called __webengineDone (only installed
 // when Options.EnableDoneSignal is set — see install()'s own doc comment),
 // and the value it passed, converted via goja's Export the same way Eval's
-// own return value is. ok is always false when EnableDoneSignal was never
+// own return value is; a value whose getters throw or do not return within
+// Options.Timeout comes back as nil. ok is always false when EnableDoneSignal was never
 // set, since the global was never installed for a page to call.
 //
 // No nil-check needed on pageDoneResult here: the only place that sets
@@ -282,7 +295,14 @@ func (s *Session) Done() (value interface{}, ok bool) {
 	if !s.b.pageDone {
 		return nil, false
 	}
-	return s.b.pageDoneResult.Export(), true
+	// The conversion can call the page's own getters. Not withEventBudget: a
+	// host that polls Done would keep renewing what RunPending may use.
+	s.guard(func() {
+		s.b.withBudget(time.Now().Add(s.b.opt.Timeout), s.b.opt.Ctx.Err() != nil, func() {
+			value = s.b.pageDoneResult.Export()
+		})
+	})
+	return value, true
 }
 
 // Expired reports whether this session's own wall-clock budget (Options.
@@ -315,8 +335,9 @@ func (s *Session) CrossOriginIsolated() bool { return s.b.opt.CrossOriginIsolate
 // rather than only ever pushing input in via Dispatch.
 //
 // A JS-level error (a thrown exception, a syntax error) comes back as an
-// ordinary Go error; a runaway script still hits the session's own
-// watchdog like any other script, since it runs on the same runtime.
+// ordinary Go error. Like an event from Dispatch, code may run for up to
+// Options.Timeout, the conversion of its value included (that can call the
+// page's own getters); beyond that it is stopped and Eval returns an error.
 func (s *Session) Eval(code string) (v interface{}, err error) {
 	if s.done {
 		return nil, errors.New("js: session is closed")
@@ -326,11 +347,13 @@ func (s *Session) Eval(code string) (v interface{}, err error) {
 			err = fmt.Errorf("js: eval panicked: %v", r)
 		}
 	}()
-	val, runErr := s.b.vm.RunString(code)
-	if runErr != nil {
-		return nil, runErr
-	}
-	return val.Export(), nil
+	s.b.withEventBudget(func() {
+		var val goja.Value
+		if val, err = s.b.vm.RunString(code); err == nil {
+			v = val.Export()
+		}
+	})
+	return v, err
 }
 
 // Close stops the watchdog and releases the WebAssembly runtime, if a page

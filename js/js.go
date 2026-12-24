@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dop251/goja"
@@ -60,6 +61,7 @@ type Options struct {
 	// which branch of light-dark() and the CSS system colours resolve to.
 	PreferredColorScheme string
 	// Log, if non-nil, receives console.* output as "level: message" lines.
+	// A Worker calls it from its own goroutine; calls never overlap.
 	Log func(string)
 	// MaxWasmModuleBytes bounds a WebAssembly.compile()/instantiate() call's
 	// input size; zero selects defaultMaxWasmModuleBytes. See the field of
@@ -247,6 +249,14 @@ type binder struct {
 	// outlivesCtx is true during a host event that arrived after opt.Ctx was
 	// cancelled — see withEventBudget.
 	outlivesCtx bool
+	// eventDeadman and eventOutlivesCtx are the last host event's budget, zero
+	// if there was none — see withPendingBudget.
+	eventDeadman     time.Time
+	eventOutlivesCtx bool
+	// closing and killed are set on a Worker's binder, by jsWorker's close and
+	// kill, from any goroutine: closing, no further callback starts; killed,
+	// the running script is cut short as well.
+	closing, killed atomic.Bool
 	// timeOrigin is the real wall-clock instant this binder's own global
 	// was created (the main render's own Begin, or a Worker's own
 	// newWorkerBinder) — performance.now()'s own reference point (newPerformance,
@@ -644,7 +654,10 @@ func (b *binder) runNewScripts(res *Result) {
 // belonged to the page being left — which scripts ran, its listeners, timers,
 // observers, custom elements, module cache and Workers — so that the caller
 // can run every <script> again as a freshly loaded page would. It reports
-// false, changing nothing, once maxCOIReloadPasses replays have started.
+// false, changing nothing, once maxCOIReloadPasses replays have started. It
+// also does while no script may run: the page would be left with neither its
+// old listeners nor new ones. The request then stands until a host event
+// brings a new budget.
 //
 // It is a replay, not a navigation: the DOM as the first pass left it and the
 // JS global scope are kept. A script whose top level declares a const, let or
@@ -653,6 +666,9 @@ func (b *binder) runNewScripts(res *Result) {
 // Workers are told to stop but not waited for; they stay in b.workers for
 // stopWorkers to clean up.
 func (b *binder) startReload() bool {
+	if b.interruptReason() != "" {
+		return false
+	}
 	b.coiReloadRequested = false
 	if b.coiReloadPasses >= maxCOIReloadPasses {
 		b.logf("coi reload replay cap reached (%d): runScripts will not replay again", maxCOIReloadPasses)
@@ -668,8 +684,7 @@ func (b *binder) startReload() bool {
 	b.customElements = nil
 	b.requireCache = nil
 	for _, w := range b.workers {
-		w.stop.Do(func() { close(w.stopCh) })
-		w.wb.interrupt("page reloaded")
+		w.kill()
 	}
 	b.lifecycleOwed = b.lifecycleFired
 	return true
@@ -793,7 +808,7 @@ func (b *binder) drainTimers(res *Result) {
 			}
 			return
 		}
-		if b.expired() {
+		if b.closing.Load() || b.interruptReason() != "" {
 			return
 		}
 		now := time.Now()
@@ -860,6 +875,9 @@ func (b *binder) resetInterrupt() {
 
 // interruptReason returns why no script may run any more, "" if one may.
 func (b *binder) interruptReason() string {
+	if b.killed.Load() {
+		return "worker stopped"
+	}
 	if !b.outlivesCtx && b.opt.Ctx.Err() != nil {
 		return "context cancelled"
 	}
@@ -875,14 +893,34 @@ func (b *binder) interruptReason() string {
 // own. The session's watchdog is wound up again for it rather than joined by a
 // second one: after a cancellation it may still be running, and would cut the
 // event short.
+//
+// The budget is always a full opt.Timeout, so that what a handler may do does
+// not depend on how close to the end of the page's own budget it arrives. What
+// the event leaves pending shares it: see withPendingBudget.
 func (b *binder) withEventBudget(fn func()) {
-	if b.interruptReason() == "" {
+	b.eventDeadman, b.eventOutlivesCtx = time.Now().Add(b.opt.Timeout), b.opt.Ctx.Err() != nil
+	b.withBudget(b.eventDeadman, b.eventOutlivesCtx, fn)
+}
+
+// withPendingBudget runs fn, which carries on with what the page has pending:
+// new scripts, timers, a reload. While the last host event's budget lasts it
+// applies to them, for they may be that event's doing; the page's own applies
+// otherwise. A context cancelled since the event stops them.
+func (b *binder) withPendingBudget(fn func()) {
+	if !time.Now().Before(b.eventDeadman) {
 		fn()
 		return
 	}
-	deadman := b.deadman
-	b.setBudget(time.Now().Add(b.opt.Timeout), b.opt.Ctx.Err() != nil)
-	defer b.setBudget(deadman, false)
+	b.withBudget(b.eventDeadman, b.eventOutlivesCtx, fn)
+}
+
+// withBudget runs fn under a budget that ends at deadman, then restores the
+// previous one.
+func (b *binder) withBudget(deadman time.Time, outlivesCtx bool, fn func()) {
+	prevDeadman, prevOutlivesCtx := b.deadman, b.outlivesCtx
+	b.setBudget(deadman, outlivesCtx)
+	defer b.setBudget(prevDeadman, prevOutlivesCtx)
+	b.resetInterrupt()
 	fn()
 }
 

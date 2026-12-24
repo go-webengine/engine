@@ -56,6 +56,22 @@ type jsWorker struct {
 	res Result // the worker's own script/timer tally (diagnostics only)
 }
 
+// close tells w to stop once the script it is running, if any, returns: no
+// further message or timer is delivered. Safe to call from any goroutine.
+func (w *jsWorker) close() {
+	w.wb.closing.Store(true)
+	w.stop.Do(func() { close(w.stopCh) })
+}
+
+// kill is close, and stops the running script too. A bare interrupt would not
+// do: the worker clears it before its next callback (resetInterrupt), so one
+// arriving between two callbacks would be lost. It sees killed instead.
+func (w *jsWorker) kill() {
+	w.wb.killed.Store(true)
+	w.close()
+	w.wb.interrupt("worker stopped")
+}
+
 // workerTask is one main->worker postMessage delivery.
 type workerTask struct {
 	data clonedValue
@@ -233,7 +249,7 @@ func (w *jsWorker) installWorkerGlobals() {
 		func() goja.Value { return orUndefined(wb.onHandler(wb.windowNode, "error")) },
 		func(v goja.Value) { wb.setOnHandler(wb.windowNode, "error", v) })
 	g.Set("close", func(goja.FunctionCall) goja.Value {
-		w.stop.Do(func() { close(w.stopCh) })
+		w.close()
 		return goja.Undefined()
 	})
 	// importScripts (HTML Standard §10.3.4, WorkerGlobalScope): the one
@@ -354,6 +370,9 @@ func (w *jsWorker) run(src, name string) {
 	// this goroutine has genuinely stopped touching w.wb before anything
 	// else frees what w.wb owns.
 	defer close(w.done)
+	// A worker's deadman never moves, unlike a session's: one timer will do.
+	watchdog := time.AfterFunc(time.Until(w.wb.deadman), w.wb.interruptIfOver)
+	defer watchdog.Stop()
 	// Deliberately does NOT drain w.wb's timers here, before close(w.ready):
 	// the constructor (newWorker) blocks on w.ready and only then returns
 	// the Worker object, so the calling script's very next line is almost
@@ -382,7 +401,9 @@ func (w *jsWorker) run(src, name string) {
 	// code, like Session.Done's own now-removed pageDoneResult nil-check.
 	ticker := time.NewTicker(workerTickInterval)
 	defer ticker.Stop()
-	for {
+	// The condition matters when a message is waiting as well: select would
+	// then pick between it and stopCh at random.
+	for !w.wb.closing.Load() {
 		select {
 		case task := <-w.inbox:
 			w.deliver(task)
@@ -501,6 +522,7 @@ func (b *binder) newWorker(call goja.ConstructorCall) *goja.Object {
 		ready:       make(chan struct{}),
 		done:        make(chan struct{}),
 	}
+	w.wb.outlivesCtx = b.outlivesCtx
 	w.installWorkerGlobals()
 	b.workers = append(b.workers, w)
 
@@ -508,7 +530,7 @@ func (b *binder) newWorker(call goja.ConstructorCall) *goja.Object {
 	select {
 	case <-w.ready:
 	case <-time.After(time.Until(b.deadman)):
-		w.stop.Do(func() { close(w.stopCh) })
+		w.kill()
 	}
 	// Deliberately NOT drained here directly: the worker's own top-level
 	// script can (and commonly does — a "ready"/handshake message is an
@@ -526,7 +548,7 @@ func (b *binder) newWorker(call goja.ConstructorCall) *goja.Object {
 		return goja.Undefined()
 	})
 	o.Set("terminate", func(goja.FunctionCall) goja.Value {
-		w.stop.Do(func() { close(w.stopCh) })
+		w.kill()
 		return goja.Undefined()
 	})
 	return o
@@ -634,7 +656,7 @@ const workerStopGrace = 250 * time.Millisecond
 // but DIFFERENT gap and did not touch this one.
 func (b *binder) stopWorkers() {
 	for _, w := range b.workers {
-		w.stop.Do(func() { close(w.stopCh) })
+		w.close()
 		select {
 		case <-w.done:
 		case <-time.After(time.Until(b.deadman)):
@@ -644,7 +666,7 @@ func (b *binder) stopWorkers() {
 			// proceeding anyway after the grace period matches every other
 			// deadman-bounded wait in this file — the alternative is an
 			// unkillable goroutine holding Session.Close open forever.
-			w.wb.interrupt("script budget exceeded")
+			w.kill()
 			select {
 			case <-w.done:
 			case <-time.After(workerStopGrace):

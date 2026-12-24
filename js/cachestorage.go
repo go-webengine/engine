@@ -5,6 +5,7 @@ package js
 
 import (
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -266,7 +267,9 @@ func optionsFlag(v goja.Value, name string) bool {
 // either a plain string or a Request-shaped object's own "url" property
 // (the net.go Request constructor, and sw.js's own FetchEvent.request,
 // both expose "url" this way). A relative URL is resolved against b's own
-// page or worker script, so that "/a" and its absolute form are one entry.
+// page or worker script, so that "/a" and its absolute form are one entry, and
+// its fragment is dropped, as the Cache Standard does when it compares URLs. A
+// string that is no URL is not a request.
 func (b *binder) cacheRequestURL(v goja.Value) (string, bool) {
 	if v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
 		return "", false
@@ -276,11 +279,15 @@ func (b *binder) cacheRequestURL(v goja.Value) (string, bool) {
 			return "", false
 		}
 	}
-	u := v.String()
-	if abs, ok := resolveURL(b.opt.PageURL, u); ok {
-		return abs, true
+	u, err := url.Parse(strings.TrimSpace(v.String()))
+	if err != nil {
+		return "", false
 	}
-	return u, true
+	if base, err := url.Parse(b.opt.PageURL); err == nil {
+		u = base.ResolveReference(u)
+	}
+	u.Fragment, u.RawFragment = "", ""
+	return u.String(), true
 }
 
 // newCache builds one Cache object (named name) with put/match/delete,
