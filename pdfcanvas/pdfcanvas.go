@@ -20,10 +20,13 @@ package pdfcanvas
 
 import (
 	"bytes"
+	"compress/zlib"
 	"errors"
 	"image"
+	"image/draw"
 	"image/jpeg"
 	"image/png"
+	"io"
 
 	"github.com/go-opentype/opentype"
 	"github.com/go-pdfkit/pdfkit"
@@ -290,18 +293,47 @@ func jpegPhoto(img image.Image) (data []byte, ok bool) {
 // losslessFits reports whether img, opaque, encodes without loss in at most
 // limit bytes.
 //
-// It asks image/png, whose stream is the one pdfkit writes for such an image:
-// 8-bit RGB rows, each under the PNG filter of least absolute sum, deflated.
-// The PNG container adds some 60 bytes and 12 per 32 KiB, and pdfkit also
-// tries the samples unfiltered and keeps the shorter, so an image close to the
-// limit may be answered false; it then keeps the JPEG, which is what it had.
-// pdfkit itself cannot be asked: a document writes every image registered
-// with it, drawn or not.
+// pdfkit writes 8-bit RGB samples whatever the type of img, deflated as they
+// are or with each row under the PNG filter of least absolute sum, whichever
+// is shorter. It cannot be asked for the size: a document writes every image
+// registered with it, drawn or not. So the two are tried here in turn. The
+// first is pdfkit's own stream. The second is asked of image/png, whose
+// container adds some 60 bytes and 12 per 32 KiB: an image that fits by less
+// than that may be answered false, and is then stored as JPEG.
 //
-// The encoder stops at the first write past limit. A photograph, whose
-// lossless form is many times its JPEG, so costs a fraction of an encoding.
+// Both stop at the first write past limit. A photograph, whose lossless form
+// is many times its JPEG, so costs a fraction of the two encodings.
 func losslessFits(img image.Image, limit int) bool {
-	return png.Encode(&capWriter{left: limit}, img) == nil
+	b := img.Bounds()
+	rgba, ok := img.(*image.RGBA)
+	if !ok {
+		// image/png would write a Gray or a Paletted in one channel.
+		rgba = image.NewRGBA(b)
+		draw.Draw(rgba, b, img, b.Min, draw.Src)
+	}
+	return deflate(&capWriter{left: limit}, rgbSamples(rgba)) == nil ||
+		png.Encode(&capWriter{left: limit}, rgba) == nil
+}
+
+// rgbSamples is the pixels of img, opaque, without their alpha.
+func rgbSamples(img *image.RGBA) []byte {
+	w, h := img.Rect.Dx(), img.Rect.Dy()
+	out := make([]byte, 0, 3*w*h)
+	for y := 0; y < h; y++ {
+		row := img.Pix[y*img.Stride:][:4*w]
+		for x := 0; x < len(row); x += 4 {
+			out = append(out, row[x], row[x+1], row[x+2])
+		}
+	}
+	return out
+}
+
+// deflate writes data to w as the zlib stream of a /FlateDecode. The zlib
+// writer keeps its first error and stops there; Close returns it.
+func deflate(w io.Writer, data []byte) error {
+	zw := zlib.NewWriter(w)
+	_, _ = zw.Write(data)
+	return zw.Close()
 }
 
 // errCapReached is capWriter's refusal.

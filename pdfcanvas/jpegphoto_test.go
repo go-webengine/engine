@@ -181,19 +181,107 @@ func TestLargeGraphicIsEmbeddedWithoutLossWhenSmaller(t *testing.T) {
 	}
 }
 
-// TestLosslessFitsStopsAtTheLimit: the answer turns exactly at the encoded
-// size, so an equal size keeps the image lossless.
+// greyPage is a w×h page of text in 8-bit grey levels, with a photograph
+// across its first photo rows: the more of it, the worse the page does without
+// loss against its JPEG.
+func greyPage(w, h, photo int) *image.Gray {
+	g := image.NewGray(image.Rect(0, 0, w, h))
+	draw.Draw(g, g.Rect, screenshot(w, h), image.Point{}, draw.Src)
+	draw.Draw(g, image.Rect(0, 0, w, photo), plasmaPhoto(w, photo), image.Point{}, draw.Src)
+	return g
+}
+
+// TestTheSmallerEncodingIsWritten: what is stored is never larger than the
+// JPEG, nor than what pdfkit makes of the same pixels, on two images whose PNG
+// encoding misleads. pdfkit stores the first shorter without the PNG row
+// filters, below its JPEG when the PNG is above it. The second has one
+// channel, and so has its PNG, but pdfkit stores three.
+func TestTheSmallerEncodingIsWritten(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		img  image.Image
+	}{
+		{"flat slide", flatImage(1280, 720)},
+		{"photo and text in grey levels", greyPage(320, 240, 130)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			asJPEG, ok := jpegPhoto(c.img)
+			if !ok {
+				t.Fatal("jpegPhoto refused an opaque image")
+			}
+			var asPNG bytes.Buffer
+			if err := png.Encode(&asPNG, c.img); err != nil {
+				t.Fatal(err)
+			}
+			ref := pdfkit.New(pdfkit.Options{})
+			refPage := ref.AddPage(pdfkit.NewPageSize(100, 100))
+			refPage.DrawImage(c.img, pdfkit.Rect{Width: 100, Height: 100})
+			_, lossless := soleImageFilterAndLen(t, ref, refPage)
+
+			if (lossless <= int64(len(asJPEG))) == (asPNG.Len() <= len(asJPEG)) {
+				t.Errorf("the PNG, %d bytes, answers like pdfkit's %d against the JPEG's %d: this image tests nothing", asPNG.Len(), lossless, len(asJPEG))
+			}
+
+			doc := pdfkit.New(pdfkit.Options{})
+			pg := doc.AddPage(pdfkit.NewPageSize(100, 100))
+			New(pg, 1, nil).Image(c.img, imgRect())
+			filter, length := soleImageFilterAndLen(t, doc, pg)
+			if want := min(lossless, int64(len(asJPEG))); length != want {
+				t.Errorf("stored in %d bytes (%s), want %d", length, filter, want)
+			}
+			t.Logf("JPEG %d, PNG %d, pdfkit %d: stored in %d bytes (%s)", len(asJPEG), asPNG.Len(), lossless, length, filter)
+		})
+	}
+}
+
+// TestLosslessFitsStopsAtTheLimit: the answer turns exactly at the shorter of
+// the two encodings, so an equal size keeps the image lossless. The unfiltered
+// one is pdfkit's own stream, to the byte.
 func TestLosslessFitsStopsAtTheLimit(t *testing.T) {
-	img := screenshot(320, 240)
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		t.Fatal(err)
+	size := func(encode func(*bytes.Buffer) error) int {
+		var buf bytes.Buffer
+		if err := encode(&buf); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Len()
 	}
-	if !losslessFits(img, buf.Len()) {
-		t.Errorf("losslessFits = false at the encoded size, %d", buf.Len())
+	gradient := image.NewRGBA(image.Rect(0, 0, 320, 240))
+	for i := range gradient.Pix {
+		gradient.Pix[i] = uint8(i/4%320/2 + i/4/320)
+		if i%4 == 3 {
+			gradient.Pix[i] = 255
+		}
 	}
-	if losslessFits(img, buf.Len()-1) {
-		t.Errorf("losslessFits = true one byte under the encoded size, %d", buf.Len())
+	for _, c := range []struct {
+		name     string
+		img      *image.RGBA
+		filtered bool // which of the two is shorter
+	}{
+		{"flat colour", asRGBA(flatImage(1280, 720)).(*image.RGBA), false},
+		{"gradient", gradient, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			plain := size(func(b *bytes.Buffer) error { return deflate(b, rgbSamples(c.img)) })
+			filtered := size(func(b *bytes.Buffer) error { return png.Encode(b, c.img) })
+			if (filtered < plain) != c.filtered {
+				t.Fatalf("%d bytes filtered, %d unfiltered: this image tests the other encoding", filtered, plain)
+			}
+			if !c.filtered {
+				doc := pdfkit.New(pdfkit.Options{})
+				pg := doc.AddPage(pdfkit.NewPageSize(100, 100))
+				pg.DrawImage(c.img, pdfkit.Rect{Width: 100, Height: 100})
+				if _, n := soleImageFilterAndLen(t, doc, pg); n != int64(plain) {
+					t.Errorf("the unfiltered encoding takes %d bytes, pdfkit's %d", plain, n)
+				}
+			}
+			limit := min(plain, filtered)
+			if !losslessFits(c.img, limit) {
+				t.Errorf("losslessFits = false at the encoded size, %d", limit)
+			}
+			if losslessFits(c.img, limit-1) {
+				t.Errorf("losslessFits = true one byte under the encoded size, %d", limit)
+			}
+		})
 	}
 }
 
