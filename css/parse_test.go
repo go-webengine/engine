@@ -4,6 +4,7 @@
 package css
 
 import (
+	"math"
 	"slices"
 	"testing"
 )
@@ -748,6 +749,13 @@ func TestApplyNegativeSizes(t *testing.T) {
 			{"-5%", Length{Px: 7}},
 			{"-1em", Length{Px: 7}},
 			{"nan%", Length{Px: 7}},
+			{"inf%", Length{Px: 7}},
+			{"infpx", Length{Px: 7}},
+			{"infem", Length{Px: 7}},
+			{"-inf%", Length{Px: 7}},
+			{"1e300px", Length{Px: math.MaxInt32}},
+			{"1e300%", Length{Percent: math.MaxInt32, IsPercent: true}},
+			{"calc(5px - 15px) 3px", Length{Px: 7}},
 			{"-5px calc(1px)", Length{Px: 7}},
 			{"calc(1px) -5px", Length{Px: 7}},
 			{"0", Length{}},

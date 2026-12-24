@@ -101,7 +101,7 @@ func isWholeCalc(value string) bool {
 }
 
 // clampNegativeSize brings the result of a calc() into the range of a size: a
-// negative one is 0, where a negative literal is invalid (CSS Values 4, range checking).
+// negative one is 0, where a negative literal is invalid (CSS Values 4 §10.12).
 // It keeps the kind, since a percentage may turn out to be auto.
 func clampNegativeSize(v string) string {
 	v = strings.TrimSpace(v)

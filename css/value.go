@@ -2152,11 +2152,16 @@ func parseLength(s string, emRef float64) (Length, bool) {
 
 // parseSize is parseLength for the box sizes (width, height and their min- and
 // max-), where a negative value is invalid (CSS 2.1 §10.2, §10.4, §10.5, §10.7).
+// ParseFloat also takes "inf" and "nan", which are not CSS numbers: they are
+// invalid too. A finite size beyond 32 bits is brought back to that limit, so
+// layout never multiplies one into an infinity.
 func parseSize(s string, emRef float64) (Length, bool) {
 	l, ok := parseLength(s, emRef)
-	if !ok || !(l.Px >= 0 && l.Percent >= 0) { // NaN% is not a size either
+	if !ok || !(l.Px >= 0 && l.Percent >= 0) || math.IsInf(l.Px+l.Percent, 1) {
 		return Length{}, false
 	}
+	l.Px = min(l.Px, math.MaxInt32)
+	l.Percent = min(l.Percent, math.MaxInt32)
 	return l, true
 }
 
@@ -2281,9 +2286,10 @@ func parseAspectRatio(v string) (float64, bool) {
 			return 0, false
 		}
 	}
-	// ParseFloat takes "Inf" and "NaN", and a finite ratio may still turn a size
-	// into one no box can have: such a ratio is as degenerate as 1/0, which
-	// behaves as auto (CSS Sizing 4, aspect-ratio).
+	// A degenerate ratio, 0 or infinite, behaves as auto (CSS Sizing 4 §4.1, CSS
+	// Values 4 §5.7). The 32-bit limit is this engine's own: a finite ratio
+	// beyond it would turn a size into one no box can have. ParseFloat also takes
+	// "inf" and "nan", which the comparison refuses.
 	if r := wf / hf; r >= 1.0/math.MaxInt32 && r <= math.MaxInt32 {
 		return r, true
 	}
