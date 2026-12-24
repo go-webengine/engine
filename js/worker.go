@@ -50,7 +50,7 @@ type jsWorker struct {
 	ready  chan struct{} // closed once the top-level script has finished
 	done   chan struct{} // closed when w.run actually RETURNS, see stopWorkers
 	stop   sync.Once
-	cancel context.CancelFunc // cancels wb.opt.Ctx, see kill
+	cancel context.CancelFunc // cancels wb.opt.Ctx, see kill and run
 
 	mainMu    sync.Mutex
 	mainInbox []clonedValue // worker->main messages, delivered by drainWorkerInboxes
@@ -374,6 +374,9 @@ func (w *jsWorker) run(src, name string) {
 	// this goroutine has genuinely stopped touching w.wb before anything
 	// else frees what w.wb owns.
 	defer close(w.done)
+	// However w ends, close() included, the Workers it started end with it:
+	// their contexts derive from this one.
+	defer w.cancel()
 	// A worker's deadman never moves, unlike a session's: one timer will do.
 	watchdog := time.AfterFunc(time.Until(w.wb.deadman), w.wb.interruptIfOver)
 	defer watchdog.Stop()

@@ -998,7 +998,9 @@ PNGs, measured vs headless Chrome) is in [`FIDELITY.md`](FIDELITY.md) and
   needed by their engine) needed one real fix: `stopWorkers`' own cleanup
   now recurses, so `Session.Close()` stops a grandchild worker too, not
   just the immediate child — without it, a nested worker's own goroutine
-  would leak past the session's lifetime. `Response` was genuinely missing
+  would leak past the session's lifetime. A Worker that ends, by
+  `terminate()` or by its own `self.close()`, stops the Workers it started
+  as well. `Response` was genuinely missing
   as a global constructor everywhere, not just in workers (`fetch()`
   always built one internally, but `new Response(...)` never existed) —
   fixed once, so both the main document and every Worker get it.
