@@ -22,13 +22,13 @@ them with the commands at the bottom. The measured-vs-Chrome numbers live in
 
 - **Canvas size**: the layout size of a `<canvas>` comes from the same attributes as its bitmap, read with HTML's integer rules, with 300×150 as the default. `width="4px"` is 4, and a canvas with no attributes takes 300×150 instead of nothing. The attributes give the natural size and the ratio; they are no longer read as CSS lengths, so `style="width:200px"` on a 100×50 canvas gives 200×100. The fallback content is never laid out.
 - **Block-level replaced elements** (CSS 2.1 §10.3.4): a `display:block` image or canvas with an auto width uses its natural width, so `margin:auto` centres it. Its padding, borders, `box-sizing`, `min-width` and `max-width` are taken into account, and so is the ratio when only the height is set.
-- **Flex, grid, float and absolute** give a replaced element that same size. A flex row still grows and shrinks it, and a height stretched to a definite row gives it its width. Both insets no longer stretch an absolute image (§10.6.5).
+- **Flex, grid, float, absolute and table cells** give a replaced element that same size. A float wider than its container keeps its width (§10.3.6). A flex row still grows and shrinks it, not below the smaller of its content width and its specified width (Flexbox §4.5), and a height stretched to a definite row gives it its width. Both insets no longer stretch an absolute image (§10.6.5).
 - **`box-sizing: border-box` with an explicit height** counts the padding once in these contexts, for any box.
-- **Shrink-to-fit**: a floated, flex or min-content replaced element counts its padding and borders once.
+- **Shrink-to-fit**: a floated, flex or min-content replaced element counts its padding and borders once. So does any other float with an auto width, which was too wide by its padding.
 - **Device scale**: canvas and iframe sizes given by attributes are CSS pixels, and scale with `DeviceScaleFactor`.
 - **Sizes of zero**: `width:0`, `height:0` and `max-width:0` are honoured on a replaced element, which then paints nothing. An inline image used to keep its natural size.
 - **Size attributes** that are not finite, or beyond 32 bits (`width="Inf"`), are ignored.
-- **Not done**: the padding and borders of an *inline* replaced element still take no room in the line; `min-height` and `max-height` do not change the width of a replaced element; a column flex container does not stretch one.
+- **Not done**: the padding and borders of an *inline* replaced element still take no room in the line; `min-height` and `max-height` do not change the width of a replaced element, except where a flex row stretches it; a column flex container does not stretch one; `aspect-ratio` on a replaced element sizes its box but not the picture in it (`aspect-ratio:1;width:80px` on a 2:1 image is an 80×80 box with an 80×40 image).
 
 ## 2026-12-24 — a page that reloads itself through a ServiceWorker renders past its loading screen; Cache Storage; Canvas 2D `createImageData`/`putImageData`
 

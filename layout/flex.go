@@ -280,8 +280,9 @@ func (l *layouter) flexRow(box *Box, items []*flexItem, st *css.Style, cx, cw, t
 		}
 		if iw, ih, ok := l.replacedSize(it.node); ok {
 			// §4.5: the content size of an item with a ratio is the one its
-			// definite cross size gives.
-			it.minContent = it.clampMainRow(autoReplacedWidth(it.lst, iw, ih), cw)
+			// definite cross size gives, and a specified width caps it.
+			it.minContent = min(it.clampMainRow(autoReplacedWidth(it.lst, iw, ih), cw),
+				l.isolatedWidth(it.node, it.lst, cw, 0))
 		}
 		it.base = it.clampMainRow(it.mainBaseRow(l, cw), cw)
 	}

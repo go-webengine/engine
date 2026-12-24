@@ -299,6 +299,9 @@ func TestReplacedFlexItemMainSize(t *testing.T) {
 		{"shrinks with min-width 0", "width:200px", `width="400" height="100"`, "flex:1;min-width:0", 150, 37.5},
 		{"keeps its content size", "width:200px", `width="400" height="100"`, "", 400, 100},
 		{"stretched height gives the width", "width:800px;height:200px", `width="100" height="50"`, "", 400, 200},
+		{"does not shrink below the stretched width", "width:400px;height:200px", `width="100" height="50"`, "", 400, 200},
+		{"does not grow to its content size", "width:200px", `width="400" height="100"`, "width:180px", 180, 45},
+		{"shrinks from a specified width", "width:200px", `width="100" height="50"`, "width:500px", 150, 75},
 	} {
 		for _, tag := range []string{"img", "canvas"} {
 			t.Run(c.name+"/"+tag, func(t *testing.T) {
@@ -326,6 +329,9 @@ func TestBorderBoxHeightInEveryContext(t *testing.T) {
 		{"flex row", "display:flex", ""},
 		{"flex column", "display:flex;flex-direction:column", ""},
 		{"grid", "display:grid", ""},
+		{"percentage", "height:200px", "height:50%"},
+		{"absolute percentage", "position:relative;height:200px", "position:absolute;height:50%"},
+		{"flex row percentage", "display:flex;height:200px", "height:50%"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			box := layoutHTML(t, `<html><body style="margin:0"><div style="`+c.parent+
@@ -336,6 +342,107 @@ func TestBorderBoxHeightInEveryContext(t *testing.T) {
 			}
 			assertF(t, "width", b.W, 200)
 			assertF(t, "height", b.H, 100)
+		})
+	}
+	for _, display := range []string{"inline-block", "inline-flex"} {
+		t.Run(display, func(t *testing.T) {
+			items := firstLineItems(layoutHTML(t, `<html><body style="margin:0"><section style="width:200px;height:100px;padding:10px;box-sizing:border-box;display:`+
+				display+`">a</section></body></html>`, 1024))
+			if len(items) != 1 || items[0].NestedBox == nil {
+				t.Fatalf("items = %v, want one with a box", texts(items))
+			}
+			assertF(t, "width", items[0].NestedBox.W, 200)
+			assertF(t, "height", items[0].NestedBox.H, 100)
+		})
+	}
+	t.Run("table cell", func(t *testing.T) {
+		box := layoutHTML(t, `<html><body style="margin:0"><table style="border-spacing:0"><tr><td style="width:200px;height:100px;padding:10px;box-sizing:border-box">a</td></tr></table></body></html>`, 1024)
+		b := findBox(box, "td")
+		if b == nil {
+			t.Fatal("no box")
+		}
+		assertF(t, "height", b.H, 100)
+	})
+}
+
+// TestReplacedTableCell: a replaced element made a table cell has its own size,
+// not its column's.
+func TestReplacedTableCell(t *testing.T) {
+	for _, tag := range []string{"img", "canvas"} {
+		t.Run(tag, func(t *testing.T) {
+			box := layoutHTML(t, `<html><body style="margin:0"><section style="display:table;width:400px;border-spacing:0"><div style="display:table-row"><`+
+				tag+` width="100" height="50" style="display:table-cell"></`+tag+`></div></section></body></html>`, 1024)
+			b := findBox(box, "section")
+			if b == nil {
+				t.Fatal("no box")
+			}
+			assertF(t, "height of the table", b.H, 50)
+		})
+	}
+}
+
+// TestAutoReplacedWidthOfAHeightInsideItsPadding: a border-box height smaller
+// than the vertical padding leaves an empty content box, not a negative one.
+func TestAutoReplacedWidthOfAHeightInsideItsPadding(t *testing.T) {
+	st := &css.Style{BoxSizing: css.BorderBox, Height: css.Length{Px: 5}}
+	st.Padding.Top, st.Padding.Bottom = 10, 10
+	assertF(t, "width", autoReplacedWidth(st, 100, 50), 0)
+}
+
+// TestFloatedReplacedWiderThanItsContainer: a replaced float has its own width
+// (CSS 2.1 §10.3.6); only the others shrink to fit (§10.3.5).
+func TestFloatedReplacedWiderThanItsContainer(t *testing.T) {
+	for _, c := range []struct {
+		name, attrs, css string
+		w, h             float64
+	}{
+		{"natural", `width="400" height="100"`, "", 400, 100},
+		{"height", `width="100" height="50"`, "height:150px", 300, 150},
+		{"height and margins", `width="100" height="50"`, "margin:10px;height:100px", 200, 100},
+		{"max-width", `width="400" height="100"`, "max-width:100%", 200, 50},
+	} {
+		for _, tag := range []string{"img", "canvas"} {
+			t.Run(c.name+"/"+tag, func(t *testing.T) {
+				box := layoutHTML(t, `<html><body style="margin:0"><div style="width:200px"><`+tag+` `+c.attrs+
+					` style="float:left;width:auto;height:auto;`+c.css+`"></`+tag+`></div></body></html>`, 1024)
+				b := findBox(box, tag)
+				if b == nil {
+					t.Fatal("no box")
+				}
+				assertF(t, "width", b.W, c.w)
+				assertF(t, "height", b.H, c.h)
+			})
+		}
+	}
+	box := layoutHTML(t, `<html><body style="margin:0"><div style="width:50px"><section style="float:left">abcd efgh</section></div></body></html>`, 1024)
+	b := findBox(box, "section")
+	if b == nil {
+		t.Fatal("no box")
+	}
+	assertF(t, "width of a float of text", b.W, 50)
+}
+
+// TestBorderBoxOfASolvedHeight: a height that the insets or the flex line give
+// a border-box element is that of its border box, and its percentage-height
+// children have the content box that leaves.
+func TestBorderBoxOfASolvedHeight(t *testing.T) {
+	for _, c := range []struct {
+		name, parent, css string
+		h, childH         float64
+	}{
+		{"both insets", "position:relative;height:300px", "position:absolute;top:10px;bottom:20px;width:100px", 270, 246},
+		{"stretched flex item", "display:flex;height:150px", "", 150, 126},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			box := layoutHTML(t, `<html><body style="margin:0"><div style="`+c.parent+
+				`"><section style="box-sizing:border-box;padding:10px;border:2px solid #000;`+c.css+
+				`"><p style="margin:0;height:100%">a</p></section></div></body></html>`, 1024)
+			b, p := findBox(box, "section"), findBox(box, "p")
+			if b == nil || p == nil {
+				t.Fatal("no box")
+			}
+			assertF(t, "height", b.H, c.h)
+			assertF(t, "height of the child", p.H, c.childH)
 		})
 	}
 }

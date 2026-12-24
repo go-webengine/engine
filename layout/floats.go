@@ -171,6 +171,9 @@ func (l *layouter) placeFloat(parent *Box, node *dom.Node, st *css.Style, cx, cw
 	if fcw < 0 {
 		fcw = 0
 	}
+	// Shrink-to-fit is for a box that is not replaced (CSS 2.1 §10.3.5): a
+	// replaced one keeps its own width in a narrower container (§10.3.6).
+	fcw = l.isolatedWidth(node, st, cw, fcw)
 
 	// Lay the float out in isolation (its own float context, discarded) at a
 	// local origin, with a fixed content width and no outer margins.
