@@ -52,6 +52,25 @@ func TestParseStringGolden(t *testing.T) {
 	}
 }
 
+// TestParseDeclarationsDropsABadString: an unescaped newline in a string makes
+// its declaration invalid, and only that one. An escaped newline, an escaped
+// quote outside a string and the end of the input do not.
+func TestParseDeclarationsDropsABadString(t *testing.T) {
+	for in, want := range map[string]int{
+		"font-feature-settings: \"lnum\n":             0,
+		"font-feature-settings: 'lnum' 1, \"onum\r\n": 0,
+		"--x: \"a\nb\"":                 0,
+		"content: \"a\n; color: red":    1,
+		"content: \"a\\\nb\"":           1,
+		"font-family: Foo\\'s\n":        1,
+		"font-feature-settings: \"lnum": 1,
+	} {
+		if got := ParseDeclarations(in); len(got) != want {
+			t.Errorf("ParseDeclarations(%q) = %v, want %d declarations", in, got, want)
+		}
+	}
+}
+
 func TestConsumeEscapeEOF(t *testing.T) {
 	if r, _, next := consumeEscape(`\`, 1); r != utf8.RuneError || next != 1 {
 		t.Errorf("EOF escape = %q, %d", r, next)

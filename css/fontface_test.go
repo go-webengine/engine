@@ -85,6 +85,17 @@ func TestParseFontFacesSrcList(t *testing.T) {
 	}
 }
 
+// An escaped quote neither opens nor closes a string, so the comma after it
+// still separates two sources.
+func TestParseFontFacesSrcEscapedQuote(t *testing.T) {
+	for _, first := range []string{`url(a\'b.woff2)`, `url("a\"b.woff2")`} {
+		faces := ParseFontFaces(`@font-face{font-family:F;src:`+first+`, url(c.woff2)}`, Media{})
+		if len(faces) != 1 || len(faces[0].Srcs) != 2 || faces[0].Srcs[1].URL != "c.woff2" {
+			t.Errorf("%s: faces = %+v, want one with two sources, the second c.woff2", first, faces)
+		}
+	}
+}
+
 // url() and format() match in any case, and the URL keeps its own case —
 // including after a non-ASCII character, whose lowercase form is a
 // different length (Ⱥ is 2 bytes, ⱥ 3): an index found in a lowercased

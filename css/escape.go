@@ -146,6 +146,26 @@ func ParseString(s string) (val string, end int, ok bool) {
 	return b.String(), len(s), true // EOF before the closing quote
 }
 
+// hasBadString reports whether v contains a bad string (§4.3.5): one cut by an
+// unescaped newline. No property's grammar accepts that token.
+func hasBadString(v string) bool {
+	for i := 0; i < len(v); {
+		switch v[i] {
+		case '\\':
+			i += 2 // an escaped quote does not open a string
+		case '"', '\'':
+			_, end, ok := ParseString(v[i:])
+			if !ok {
+				return true
+			}
+			i += end
+		default:
+			i++
+		}
+	}
+	return false
+}
+
 // unescapeIdent decodes every escape in an identifier-like run (a counter
 // name, a counter-style name). Text with no backslash is returned unchanged.
 func unescapeIdent(s string) string {

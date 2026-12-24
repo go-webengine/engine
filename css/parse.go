@@ -434,6 +434,10 @@ func matchBrace(s string, open int) (int, bool) {
 func ParseDeclarations(body string) []Declaration {
 	var out []Declaration
 	for _, chunk := range splitDeclChunks(body) {
+		// Before the trim, which would remove the newline that cut the string.
+		if hasBadString(chunk) {
+			continue
+		}
 		chunk = strings.TrimSpace(chunk)
 		if chunk == "" {
 			continue
