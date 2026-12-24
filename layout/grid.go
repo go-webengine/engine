@@ -69,7 +69,8 @@ func (l *layouter) grid(box *Box, node *dom.Node, st *css.Style, cx, cw, top flo
 	// Lay each item out at its column span width to obtain its natural height.
 	for _, it := range items {
 		spanW := spanSize(colW, colGap, it.c0, it.c1)
-		it.box = l.layoutIsolated(it.node, it.st, math.Max(spanW-it.hEdges-it.hMargin, 0))
+		fill := math.Max(spanW-it.hEdges-it.hMargin, 0)
+		it.box = l.layoutIsolated(it.node, it.st, l.isolatedWidth(it.node, it.st, spanW, fill))
 	}
 
 	rowGap := gapPxCSS(st.RowGap, 0)
@@ -672,7 +673,7 @@ func (l *layouter) placeGridItem(box *Box, it *gridItem, st *css.Style, cellX, c
 	stretchW := justify == css.AlignStretch && it.st.Width.Auto
 	if !stretchW {
 		natural := l.itemNaturalWidth(it, cellW)
-		it.box = l.layoutIsolated(it.node, it.st, natural)
+		it.box = l.layoutIsolated(it.node, it.st, l.isolatedWidth(it.node, it.st, cellW, natural))
 	}
 	xOff := crossOffset(justify, cellW, it.box.W+it.hMargin)
 

@@ -212,6 +212,10 @@ func TestReplacedContributionBorderBox(t *testing.T) {
 	assertF(t, "percentage", l.replacedContribution(n, st), 120)
 	st.BoxSizing, st.Width = css.ContentBox, css.Length{Px: 80}
 	assertF(t, "content-box", l.replacedContribution(n, st), 100)
+	st.MaxWidth = css.Length{Px: 50}
+	assertF(t, "max-width", l.replacedContribution(n, st), 70)
+	st.MaxWidth = css.Length{Px: 50, IsPercent: true}
+	assertF(t, "percentage max-width", l.replacedContribution(n, st), 100)
 }
 
 // TestAttributeSizesAreCSSPx: at 2 device px to a CSS px, a natural size read
@@ -236,6 +240,129 @@ func TestAttributeSizesAreCSSPx(t *testing.T) {
 	check("loaded img", img, 31, 21)
 	l.scale = 0
 	check("canvas, no scale", canvas, 100, 50)
+}
+
+// TestReplacedWidthInEveryContext: the ratio, min-width, max-width and
+// box-sizing give a replaced element the same size whatever lays it out.
+func TestReplacedWidthInEveryContext(t *testing.T) {
+	contexts := []struct{ name, open, css, close string }{
+		{"block", `<div style="width:400px">`, "display:block", `</div>`},
+		{"float", `<div style="width:400px">`, "float:left", `</div>`},
+		{"absolute", `<div style="position:relative;width:400px;height:300px">`, "position:absolute;left:0;top:0", `</div>`},
+		{"absolute, inset 0", `<div style="position:relative;width:400px;height:300px">`, "position:absolute;left:0;top:0;right:0;bottom:0", `</div>`},
+		{"flex row", `<div style="display:flex;width:400px">`, "", `</div>`},
+		{"flex column", `<div style="display:flex;flex-direction:column;width:400px">`, "", `</div>`},
+		{"grid", `<div style="display:grid;width:400px">`, "", `</div>`},
+		{"grid, start", `<div style="display:grid;width:400px;justify-items:start;align-items:start">`, "", `</div>`},
+	}
+	for _, c := range []struct {
+		name, css  string
+		boxW, boxH float64
+		w, h       float64
+	}{
+		{"natural", "", 100, 50, 100, 50},
+		{"height", "height:100px", 200, 100, 200, 100},
+		{"border-box height", "height:100px;padding:10px;box-sizing:border-box", 180, 100, 160, 80},
+		{"min-width", "min-width:200px", 200, 100, 200, 100},
+		{"max-width", "max-width:50px", 50, 25, 50, 25},
+		{"border-box max-width", "max-width:40px;padding:10px;box-sizing:border-box", 40, 30, 20, 10},
+		{"explicit width", "width:200px", 200, 100, 200, 100},
+		{"border-box width", "width:120px;padding:10px;box-sizing:border-box", 120, 70, 100, 50},
+	} {
+		for _, ctx := range contexts {
+			for _, tag := range []string{"img", "canvas"} {
+				t.Run(c.name+"/"+ctx.name+"/"+tag, func(t *testing.T) {
+					box := layoutHTML(t, `<html><body style="margin:0">`+ctx.open+`<`+tag+
+						` width="100" height="50" style="width:auto;height:auto;`+ctx.css+`;`+c.css+`"></`+tag+`>`+ctx.close+`</body></html>`, 1024)
+					b, it := findBox(box, tag), findImageItem(box, tag)
+					if b == nil || it == nil {
+						t.Fatal("no box or no item")
+					}
+					assertF(t, "box width", b.W, c.boxW)
+					assertF(t, "box height", b.H, c.boxH)
+					assertF(t, "content width", it.Width, c.w)
+					assertF(t, "content height", it.LineHeight, c.h)
+				})
+			}
+		}
+	}
+}
+
+// TestReplacedFlexItemMainSize: a replaced flex item is as wide as the flex
+// algorithm makes it, and what follows it starts where it ends.
+func TestReplacedFlexItemMainSize(t *testing.T) {
+	for _, c := range []struct {
+		name, row, attrs, css string
+		w, h                  float64
+	}{
+		{"grows", "width:400px", `width="100" height="100"`, "flex:1", 350, 350},
+		{"shrinks with min-width 0", "width:200px", `width="400" height="100"`, "flex:1;min-width:0", 150, 37.5},
+		{"keeps its content size", "width:200px", `width="400" height="100"`, "", 400, 100},
+		{"stretched height gives the width", "width:800px;height:200px", `width="100" height="50"`, "", 400, 200},
+	} {
+		for _, tag := range []string{"img", "canvas"} {
+			t.Run(c.name+"/"+tag, func(t *testing.T) {
+				box := layoutHTML(t, `<html><body style="margin:0"><div style="display:flex;`+c.row+`"><`+tag+` `+c.attrs+
+					` style="width:auto;height:auto;`+c.css+`"></`+tag+`><p style="margin:0;flex:none;width:50px">a</p></div></body></html>`, 1024)
+				b, p := findBox(box, tag), findBox(box, "p")
+				if b == nil || p == nil {
+					t.Fatal("no box")
+				}
+				assertF(t, "width", b.W, c.w)
+				assertF(t, "height", b.H, c.h)
+				assertF(t, "x of the next item", p.X, c.w)
+			})
+		}
+	}
+}
+
+// TestBorderBoxHeightInEveryContext: an explicit border-box height includes the
+// padding of an ordinary box too, whatever lays it out.
+func TestBorderBoxHeightInEveryContext(t *testing.T) {
+	for _, c := range []struct{ name, parent, css string }{
+		{"block", "", ""},
+		{"float", "", "float:left"},
+		{"absolute", "position:relative", "position:absolute"},
+		{"flex row", "display:flex", ""},
+		{"flex column", "display:flex;flex-direction:column", ""},
+		{"grid", "display:grid", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			box := layoutHTML(t, `<html><body style="margin:0"><div style="`+c.parent+
+				`"><section style="width:200px;height:100px;padding:10px;box-sizing:border-box;`+c.css+`">a</section></div></body></html>`, 1024)
+			b := findBox(box, "section")
+			if b == nil {
+				t.Fatal("no box")
+			}
+			assertF(t, "width", b.W, 200)
+			assertF(t, "height", b.H, 100)
+		})
+	}
+}
+
+// TestGridRowOfExplicitWidthImage: the row is as tall as the image is at its
+// own width, not at its cell's.
+func TestGridRowOfExplicitWidthImage(t *testing.T) {
+	box := layoutHTML(t, `<html><body style="margin:0"><section style="display:grid;width:400px"><canvas width="100" height="50" style="width:200px"></canvas></section></body></html>`, 1024)
+	b := findBox(box, "section")
+	if b == nil {
+		t.Fatal("no box")
+	}
+	assertF(t, "row height", b.H, 100)
+}
+
+// TestAttrFloatRefusesWhatIsNotASize: ParseFloat reads more than sizes.
+func TestAttrFloatRefusesWhatIsNotASize(t *testing.T) {
+	for v, want := range map[string]float64{
+		"100": 100, " 12.5px ": 12.5, "2147483647": 2147483647,
+		"2147483648": 0, "1e300": 0, "Inf": 0, "-Inf": 0, "NaN": 0, "abc": 0,
+	} {
+		root, err := dom.Parse(`<html><body><img width="` + v + `"></body></html>`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertF(t, "width="+v, attrFloat(firstTag(root, "img"), "width"), want)
+	}
 }
 
 func firstTag(n *dom.Node, tag string) *dom.Node {

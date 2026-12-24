@@ -30,19 +30,54 @@ func (l *layouter) cssPx(v float64) float64 {
 	return v
 }
 
+// autoReplacedWidth is the used content width of a replaced element of natural
+// size iw x ih whose width is auto, before min-width and max-width (CSS 2.1
+// §10.3.2): the one its ratio gives for an explicit px height, else the natural
+// one.
+func autoReplacedWidth(st *css.Style, iw, ih float64) float64 {
+	if !explicitPxHeight(st) || iw <= 0 || ih <= 0 {
+		return iw
+	}
+	h := st.Height.Px
+	if st.BoxSizing == css.BorderBox {
+		h = max(h-verticalEdges(st), 0)
+	}
+	return h * iw / ih
+}
+
+// isolatedWidth is the content width to lay node out at with layoutIsolated,
+// in a containing block of width cw. fill is the width its container gives a
+// box that is not replaced. A replaced element does not fill: it has its own
+// width, whether from the style, its ratio or its natural size (issue #226).
+func (l *layouter) isolatedWidth(node *dom.Node, st *css.Style, cw, fill float64) float64 {
+	iw, ih, ok := l.replacedSize(node)
+	if !ok {
+		return fill
+	}
+	edges := horizontalEdges(st)
+	w := autoReplacedWidth(st, iw, ih)
+	if !st.Width.Auto {
+		w = st.Width.Resolve(cw)
+		if st.BoxSizing == css.BorderBox {
+			w -= edges
+		}
+	}
+	return clampWidth(max(w, 0), st, cw, edges)
+}
+
 // blockReplacedStyle returns the style to resolve the width of a block-level
 // box with. The auto width of a replaced element is not the container's: it is
 // the one an inline replaced element would have (CSS 2.1 §10.3.4), and it is
 // then a definite width for the margins and for min-width/max-width.
-func (l *layouter) blockReplacedStyle(node *dom.Node, st *css.Style, cw float64) *css.Style {
+func (l *layouter) blockReplacedStyle(node *dom.Node, st *css.Style) *css.Style {
 	if !st.Width.Auto {
 		return st
 	}
-	w, h, ok := l.replacedSize(node)
+	iw, ih, ok := l.replacedSize(node)
 	if !ok {
 		return st
 	}
-	w, _ = resolvedReplacedSize(st, w, h, cw)
+	w := autoReplacedWidth(st, iw, ih)
 	if st.BoxSizing == css.BorderBox {
 		w += horizontalEdges(st)
 	}
@@ -66,24 +101,27 @@ func (l *layouter) replacedHeight(st *css.Style, iw, ih, w float64) float64 {
 }
 
 // replacedContribution is the max-content and min-content width of a replaced
-// element's border box: it has no line to break. A percentage width has
-// nothing to be a percentage of here, and leaves the natural one.
+// element's border box: it has no line to break. A percentage has nothing to be
+// a percentage of here: a width is then auto, and a bound does not apply.
 func (l *layouter) replacedContribution(node *dom.Node, st *css.Style) float64 {
-	edges := horizontalEdges(st)
-	w, h, ok := l.replacedSize(node)
-	if !ok {
-		return w + edges
+	c := *st
+	for _, p := range []*css.Length{&c.Width, &c.MinWidth, &c.MaxWidth} {
+		if p.IsPercent {
+			*p = css.Length{Auto: true}
+		}
 	}
-	w, _ = resolvedReplacedSize(st, w, h, 0)
-	if st.BoxSizing == css.BorderBox && !st.Width.Auto && !st.Width.IsPercent {
-		return max(w, edges)
-	}
-	return w + edges
+	iw, _ := l.imageSize(node)
+	return l.isolatedWidth(node, &c, 0, iw) + horizontalEdges(st)
 }
 
 func horizontalEdges(st *css.Style) float64 {
 	bw := st.Border.Widths()
 	return bw.Left + bw.Right + st.Padding.Left + st.Padding.Right
+}
+
+func verticalEdges(st *css.Style) float64 {
+	bw := st.Border.Widths()
+	return bw.Top + bw.Bottom + st.Padding.Top + st.Padding.Bottom
 }
 
 func explicitPxHeight(st *css.Style) bool {

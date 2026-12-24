@@ -307,7 +307,7 @@ func (l *layouter) place(node *dom.Node, st *css.Style, cx, cw float64, b *bfc) 
 	box := &Box{Node: node, Style: st}
 
 	bw := st.Border.Widths()
-	contentW, ml, mr := resolveWidths(l.blockReplacedStyle(node, st, cw), cw)
+	contentW, ml, mr := resolveWidths(l.blockReplacedStyle(node, st), cw)
 	_ = mr
 	boxLeft := cx + ml
 	contentX := boxLeft + bw.Left + st.Padding.Left
@@ -1939,6 +1939,9 @@ func resolvedReplacedSize(st *css.Style, iw, ih, cw float64) (float64, float64) 
 	return w, ih * w / iw
 }
 
+// attrFloat reads a size attribute: 0 when there is none, or when it is not a
+// size. ParseFloat takes "Inf" and "NaN", which would spread to every box
+// around the element, so what no 32-bit integer can hold is not a size either.
 func attrFloat(el *dom.Node, name string) float64 {
 	v, ok := el.Attribute(name)
 	if !ok {
@@ -1946,7 +1949,7 @@ func attrFloat(el *dom.Node, name string) float64 {
 	}
 	v = strings.TrimSuffix(strings.TrimSpace(v), "px")
 	f, err := strconv.ParseFloat(v, 64)
-	if err != nil {
+	if err != nil || !(math.Abs(f) <= math.MaxInt32) {
 		return 0
 	}
 	return f

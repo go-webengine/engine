@@ -40,8 +40,7 @@ func (l *layouter) layoutNestedInlineBlock(el *dom.Node, st *css.Style) *Box {
 	clone.Display = css.DisplayBlock
 	// preferredWidth returns an outer (border+padding-inclusive) measurement
 	// — see its own doc comment — while layoutIsolated wants a pure content
-	// width (it lays the node out at BoxSizing:ContentBox), so the edges it
-	// added have to come back off here, the same adjustment
+	// width, so the edges it added have to come back off here, the same adjustment
 	// layoutNestedInlineFlex already makes.
 	bw := clone.Border.Widths()
 	edges := bw.Left + bw.Right + clone.Padding.Left + clone.Padding.Right

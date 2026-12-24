@@ -335,7 +335,7 @@ func (l *layouter) tableRows(box *Box, rows []tableRow, cx, cw, top, hs, vs floa
 				spanW += hs * float64(r.colSpan[j]-1)
 			}
 			contentW := spanW - hEdges - cs.Margin.Left - cs.Margin.Right
-			cbox := l.layoutIsolated(cell, cs, contentW)
+			cbox := l.layoutIsolated(cell, cs, l.isolatedWidth(cell, cs, contentW, contentW))
 			boxes[j] = cbox
 			rawH[j] = cbox.H + cs.Margin.Top + cs.Margin.Bottom
 			if cs.VerticalAlign == css.VAlignBaseline {

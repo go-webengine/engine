@@ -177,10 +177,9 @@ func (l *layouter) placeFloat(parent *Box, node *dom.Node, st *css.Style, cx, cw
 	saved := l.floats
 	l.floats = &floatCtx{}
 	clone := *st
-	clone.Width = css.Length{Px: fcw}
+	clone.Width = contentWidthLength(st, fcw)
 	clone.MinWidth = css.Length{Auto: true}
 	clone.MaxWidth = css.Length{Auto: true}
-	clone.BoxSizing = css.ContentBox
 	clone.Float = css.FloatNone
 	clone.Margin = css.Edges{}
 	clone.MarginLeftAuto, clone.MarginRightAuto = false, false
