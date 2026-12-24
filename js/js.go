@@ -552,6 +552,9 @@ type binder struct {
 	// Worker: there is no other context in this engine with its own
 	// independent event loop to block synchronously).
 	isWorker bool
+	// openAccessHandles holds the FileSystemSyncAccessHandles this Worker's
+	// script has opened and not closed, see closeAccessHandles (opfs.go).
+	openAccessHandles map[*opfsAccessHandle]struct{}
 
 	// requireCache/requireFetched/requireBytes back require.go's runtime
 	// require() bridge — a classic script's own fallback-transpiled dynamic

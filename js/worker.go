@@ -374,6 +374,7 @@ func (w *jsWorker) run(src, name string) {
 	// this goroutine has genuinely stopped touching w.wb before anything
 	// else frees what w.wb owns.
 	defer close(w.done)
+	defer w.wb.closeAccessHandles()
 	// However w ends, close() included, the Workers it started end with it:
 	// their contexts derive from this one.
 	defer w.cancel()
@@ -681,7 +682,9 @@ const workerStopGrace = 250 * time.Millisecond
 // but DIFFERENT gap and did not touch this one.
 //
 // deadman is the closing session's, for nested workers too: their own may be a
-// late event's, which the session does not wait for.
+// late event's, which the session does not wait for. A nested worker does not
+// get that long: its running script is interrupted as soon as its parent returns
+// (see run).
 func (b *binder) stopWorkers(deadman time.Time) {
 	for _, w := range b.workers {
 		w.close()
