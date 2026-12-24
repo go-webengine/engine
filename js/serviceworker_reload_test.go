@@ -301,6 +301,42 @@ func TestReloadBeforeLifecycleOwesNoEvents(t *testing.T) {
 	wantSWLogs(t, logs, "load")
 }
 
+// TestServiceWorkerReloadLogsOnlyAFailedDispatch: none of these answers
+// isolates the page, but only the one whose script throws is a failure, and
+// only it is reported. The others are ordinary answers: a "reload: " line for
+// one of them would mean that reading it panicked.
+func TestServiceWorkerReloadLogsOnlyAFailedDispatch(t *testing.T) {
+	for _, tc := range []struct{ name, respond, want string }{
+		{"headers getter throws", `e.respondWith(Promise.resolve({get headers() { throw new Error('boom'); }}));`, "boom"},
+		{"no answer", ``, ""},
+		{"answer is not an object", `e.respondWith(Promise.resolve('text'));`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := swServerWithPaths(t, map[string]string{"/sw.js": `
+				self.addEventListener('fetch', function(e) { console.log('T:fetch'); ` + tc.respond + ` });`})
+			_, logs, _ := runSWPage(t, srv, `
+				console.log('T:pass');
+				navigator.serviceWorker.register('/sw.js').then(function() {
+					location.reload();
+					console.log('T:isolated ' + crossOriginIsolated);
+				});`)
+			wantSWLogs(t, logs, "pass", "fetch", "isolated false")
+			var reported []string
+			for _, l := range logs {
+				if strings.HasPrefix(l, "engine: reload: ") {
+					reported = append(reported, l)
+				}
+			}
+			if tc.want == "" && len(reported) != 0 {
+				t.Fatalf("an ordinary answer was reported as a failure: %q", reported)
+			}
+			if tc.want != "" && (len(reported) != 1 || !strings.Contains(reported[0], tc.want)) {
+				t.Fatalf("reported %q, want one line naming %q; logs=%v", reported, tc.want, logs)
+			}
+		})
+	}
+}
+
 // --- register() ---
 
 func TestServiceWorkerRegisterSameScriptAndScopeAgain(t *testing.T) {
