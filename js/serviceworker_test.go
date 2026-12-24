@@ -241,10 +241,8 @@ func TestServiceWorkerWatchdogInterruptsSecondRunawayListener(t *testing.T) {
 // to the SW's own absolute script URL only once install has fully resolved
 // -- distinct from (and built on a different *goja.Runtime than) the
 // page-side registration object navigator.serviceWorker.register()'s own
-// promise resolves with. self.registration.scope is also distinct from the
-// page-side reg.scope: it reads swb.opt.PageURL, which swRegister rebinds to
-// the SW's own resolved script URL (serviceworker.go:151), not the
-// registering page's URL.
+// promise resolves with. Both report the same scope: the directory of the
+// SW's script.
 func TestServiceWorkerSelfRegistrationReflectsLifecycleState(t *testing.T) {
 	srv := runawaySWServer(t, `
 		self.addEventListener('install', function(e) {
@@ -274,12 +272,12 @@ func TestServiceWorkerSelfRegistrationReflectsLifecycleState(t *testing.T) {
 	}
 	scriptURL := srv.URL + "/runaway-sw.js"
 	mustHave(t, logs,
-		"install-scope="+scriptURL,
+		"install-scope="+srv.URL+"/",
 		"install-installing=null", "install-waiting=null", "install-active=null",
 		"updated",
 		"activate-active="+scriptURL,
 		"unregistered=true",
-		"page-scope="+srv.URL+"/page.html",
+		"page-scope="+srv.URL+"/",
 		"page-active="+scriptURL,
 	)
 }
@@ -311,8 +309,8 @@ func TestServiceWorkerScopeHasLocationAndURL(t *testing.T) {
 }
 
 // TestServiceWorkerControllerChangeFiresOnceAcrossRepeatedClaim covers
-// claimController's own b.swController == reg guard (serviceworker.go:105):
-// per its own doc comment, a second clients.claim() call on an
+// claimController's own b.swController == reg guard: per its own doc
+// comment, a second clients.claim() call on an
 // already-controlled page must be a no-op, so a page's controllerchange
 // listener fires exactly once even though the SW's activate handler here
 // calls clients.claim() twice.
@@ -347,11 +345,10 @@ func TestServiceWorkerControllerChangeFiresOnceAcrossRepeatedClaim(t *testing.T)
 }
 
 // TestServiceWorkerWatchdogInterruptsSecondRunawayControllerChangeListener is
-// claimController's own copy (serviceworker.go:110-114) of the same
-// dispatch-loop gap TestServiceWorkerWatchdogInterruptsSecondRunawayListener
+// fireControllerChange's own copy of the same dispatch-loop gap
+// TestServiceWorkerWatchdogInterruptsSecondRunawayListener
 // and TestServiceWorkerWatchdogInterruptsSecondRunawayFetchListener each cover
-// for their own loops: without claimController's own pre-call b.expired()
-// check, a first runaway controllerchange listener's callSafely would clear
+// for their own loops: without its own pre-call b.expired() check, a first runaway controllerchange listener's callSafely would clear
 // the already-fired interrupt and leave a second runaway one to hang
 // unbounded on the same spent budget.
 func TestServiceWorkerWatchdogInterruptsSecondRunawayControllerChangeListener(t *testing.T) {

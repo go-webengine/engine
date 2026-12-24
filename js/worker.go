@@ -314,17 +314,7 @@ func (b *binder) runRethrow(src, name string) error {
 	if err != nil {
 		return err
 	}
-	b.vm.ClearInterrupt()
-	if b.opt.Ctx.Err() != nil {
-		b.vm.Interrupt("context cancelled")
-	}
-	// Same re-arm as callSafely (js.go) for the wall-clock budget: a
-	// ServiceWorker's own top-level script runs through this path, and the
-	// watchdog's one-shot interrupt may already have fired and been cleared
-	// by an earlier entry into this VM before the budget actually ran out.
-	if b.expired() {
-		b.vm.Interrupt("script budget exceeded")
-	}
+	b.resetInterrupt()
 	_, err = b.vm.RunProgram(prog)
 	return err
 }
@@ -612,6 +602,10 @@ func (b *binder) drainWorkerInboxes() {
 	}
 }
 
+// workerStopGrace is how long stopWorkers waits for a worker to return once
+// its script has been interrupted.
+const workerStopGrace = 250 * time.Millisecond
+
 // stopWorkers terminates every live worker this binder created — called by
 // Session.Close so a render never leaks a worker goroutine past its own
 // session's lifetime. Recurses into each worker's OWN stopWorkers too — a
@@ -645,10 +639,16 @@ func (b *binder) stopWorkers() {
 		case <-w.done:
 		case <-time.After(time.Until(b.deadman)):
 			// Past the render's own deadline with the worker still not
-			// having returned (stuck in an unbounded native call, not
-			// merely a slow one) — proceeding anyway matches every other
-			// deadman-bounded wait in this file; the alternative is an
+			// having returned: stop its script. That ends an endless JS
+			// loop; a worker stuck in a native call does not notice, and
+			// proceeding anyway after the grace period matches every other
+			// deadman-bounded wait in this file — the alternative is an
 			// unkillable goroutine holding Session.Close open forever.
+			w.wb.interrupt("script budget exceeded")
+			select {
+			case <-w.done:
+			case <-time.After(workerStopGrace):
+			}
 		}
 		w.wb.stopWorkers()
 		w.wb.forgetSharedBuffers()

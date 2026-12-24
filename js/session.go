@@ -114,26 +114,18 @@ func Begin(root *dom.Node, opt Options) *Session {
 
 	// One watchdog for the whole session: interrupt a runaway script once the
 	// budget is spent or the caller's context is cancelled. Stopped by Close.
-	// Also interrupts a registered ServiceWorker's own VM (a separate
-	// *goja.Runtime from b.vm, see serviceworker.go) — without this, a
-	// runaway SW script or listener would never be interrupted at all.
-	interrupt := func(reason string) {
-		b.vm.Interrupt(reason)
-		if reg := b.currentServiceWorker(); reg != nil {
-			reg.swb.vm.Interrupt(reason)
-		}
-	}
-	timer := time.AfterFunc(opt.Timeout, func() { interrupt("script budget exceeded") })
+	// b.interrupt also reaches a running ServiceWorker's own VM.
+	b.watchdog = time.AfterFunc(opt.Timeout, b.interruptIfOver)
 	done := make(chan struct{})
 	go func() {
 		select {
 		case <-opt.Ctx.Done():
-			interrupt("context cancelled")
+			b.interruptIfOver()
 		case <-done:
 		}
 	}()
 	s.stop = func() {
-		timer.Stop()
+		b.watchdog.Stop()
 		close(done)
 	}
 	return s
@@ -165,7 +157,9 @@ type EventInit struct {
 // Bubbles (see binder.dispatch) and reports whether a listener called
 // preventDefault(), so a caller (e.g. native form submission) can honor it.
 // Contained against a listener panic, like every other script execution
-// path in this package.
+// path in this package. An event that arrives after the session's budget is
+// spent, or its context cancelled, is still delivered, and may itself run for
+// up to Options.Timeout.
 func (s *Session) Dispatch(n *dom.Node, typ string, init EventInit) (defaultPrevented bool) {
 	var ev *goja.Object
 	s.guard(func() {
@@ -181,7 +175,7 @@ func (s *Session) Dispatch(n *dom.Node, typ string, init EventInit) (defaultPrev
 		if init.InputType != "" {
 			ev.Set("inputType", init.InputType)
 		}
-		s.b.dispatch(n, typ, ev)
+		s.b.withEventBudget(func() { s.b.dispatch(n, typ, ev) })
 	})
 	return ev != nil && ev.Get("defaultPrevented").ToBoolean()
 }
@@ -232,6 +226,7 @@ func (s *Session) RunInitialScripts() {
 func (s *Session) DispatchLifecycle() {
 	s.guard(func() {
 		s.b.dispatchLifecycle(&s.res)
+		s.b.finishReload(&s.res)
 	})
 }
 
@@ -261,13 +256,9 @@ func (s *Session) RunPending() (ran bool) {
 	s.guard(func() {
 		before := s.res.ScriptsRun + s.res.ScriptsFailed
 		s.b.runScripts(&s.res)
-		if s.res.ScriptsRun+s.res.ScriptsFailed > before {
-			ran = true
-		}
 		s.b.drainTimers(&s.res)
-		if !ran && s.b.hasPendingScripts() {
-			ran = true
-		}
+		s.b.finishReload(&s.res)
+		ran = s.res.ScriptsRun+s.res.ScriptsFailed > before || s.b.hasPendingScripts()
 	})
 	return ran
 }

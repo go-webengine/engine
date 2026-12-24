@@ -155,12 +155,11 @@ const (
 	maxScripts   = 200
 	maxTimerJobs = 2000
 
-	// maxCOIReloadPasses bounds runScripts' own coiReloadRequested replay (see
-	// its doc comment above and coiReloadRequested's in js.go): real pages
-	// only ever trigger it once per session (dispatchReloadFetchEvent's own
-	// b.opt.CrossOriginIsolated guard, serviceworker.go, prevents a second
-	// real trigger), so this is a backstop against the field ever being left
-	// set across passes, not a limit expected to be hit in practice.
+	// maxCOIReloadPasses bounds, per session, the coiReloadRequested replays
+	// (see startReload): real pages only ever trigger one
+	// (dispatchReloadFetchEvent's own b.opt.CrossOriginIsolated guard,
+	// serviceworker.go, prevents a second), so this is a backstop, not a
+	// limit expected to be hit in practice.
 	maxCOIReloadPasses = 1
 )
 
@@ -239,6 +238,15 @@ type binder struct {
 	// active observe() call — see mutationobserver.go.
 	mutationObservers []*mutationObserverReg
 	deadman           time.Time
+	// watchdog interrupts the script running when deadman passes. Only a
+	// Session's own binder has one. budgetMu guards deadman and outlivesCtx
+	// against it: only the session's goroutine writes them, under budgetMu, so
+	// it may read them without.
+	watchdog *time.Timer
+	budgetMu sync.Mutex
+	// outlivesCtx is true during a host event that arrived after opt.Ctx was
+	// cancelled — see withEventBudget.
+	outlivesCtx bool
 	// timeOrigin is the real wall-clock instant this binder's own global
 	// was created (the main render's own Begin, or a Worker's own
 	// newWorkerBinder) — performance.now()'s own reference point (newPerformance,
@@ -282,11 +290,14 @@ type binder struct {
 	// time observing crossOriginIsolated already true (the whole point of the
 	// coi-serviceworker polyfill pattern this engine's reload() stands in
 	// for). This engine performs no real navigation, so runScripts replays
-	// every <script> once in its place — the cheapest stand-in that still
-	// lets that pattern's second pass actually happen, and self-limiting: it
-	// can only ever be set once, since CrossOriginIsolated can only flip
-	// true once (dispatchReloadFetchEvent's own "nothing to flip" check).
+	// every <script> once in its place (see startReload). coiReloadPasses
+	// counts the replays this session has started.
 	coiReloadRequested bool
+	coiReloadPasses    int
+	// lifecycleFired is true once DOMContentLoaded/load have been dispatched.
+	// lifecycleOwed is true when a replay started after that: the reloaded
+	// page is due its own (see finishReload).
+	lifecycleFired, lifecycleOwed bool
 	// currentScript is the <script> element synchronously executing right now
 	// (nil between scripts, during callbacks/timers, and during module-bundle
 	// execution — matching the real document.currentScript spec: non-null only
@@ -423,28 +434,29 @@ type binder struct {
 	// registers more than one SW per page — not the full multi-registration/
 	// multi-scope model a real browser implements.
 	//
-	// swMu guards serviceWorker: swRegister/unregister write it from the
-	// goroutine running this page's own script, while the session watchdog
-	// (session.go) reads it from its own timer/ctx-cancellation goroutines
-	// to also interrupt the registration's VM — the one field here read
-	// from a goroutine other than the one running b's script.
-	swMu          sync.Mutex
-	serviceWorker *swRegistration
+	// runningServiceWorker is the ServiceWorker binder whose script is running
+	// right now, nil otherwise (see inServiceWorker). It is not always
+	// serviceWorker's: a worker may unregister itself and keep running.
+	//
+	// swMu guards both: the goroutine running this page's own script writes
+	// them, while interrupt reads runningServiceWorker from the session
+	// watchdog's goroutines.
+	swMu                 sync.Mutex
+	serviceWorker        *swRegistration
+	runningServiceWorker *binder
 
-	// swContainer is the navigator.serviceWorker object newServiceWorkerContainer
-	// built (window.go sets it once, at navigator construction) — kept so
-	// claimController (serviceworker.go) can flip its "controller" property
-	// later, from inside a *different* binder's (the SW's own) closure.
+	// swRegistering is true during a navigator.serviceWorker.register() call,
+	// to refuse a nested one (see swRegister).
+	swRegistering bool
 	// swContainerListeners holds every navigator.serviceWorker.addEventListener
 	// registration the page's own script made, keyed by event type. The only
 	// type this feature ever dispatches is "controllerchange" — same
 	// hand-rolled-map rationale as swRegistration.listeners (serviceworker.go).
-	// swController is nil until self.clients.claim() (claimController) flips
-	// it to the claiming registration — read back only for the
-	// already-controlled no-op/idempotency check.
-	swContainer          *goja.Object
 	swContainerListeners map[string][]goja.Callable
-	swController         *swRegistration
+	// swController is the registration controlling the page, nil until one
+	// claims it (claimController) or serves its reload
+	// (dispatchReloadFetchEvent). navigator.serviceWorker.controller reads it.
+	swController *swRegistration
 
 	// cacheData is the real Cache Storage state cacheStore's own delegation
 	// (mirroring wasmRT's rootBinder delegation above) returns a pointer to —
@@ -567,64 +579,112 @@ func Run(root *dom.Node, opt Options) Result {
 // the budget. A script runs at most once across the whole session, so calling
 // this again after the DOM gains new <script> elements runs only those new ones
 // (a ResourceLoader-style injected-script chain), in document order. The one
-// exception is a coiReloadRequested replay (see its own doc comment): once per
-// session, finishing a normal pass clean (no cap/deadline cutoff) can trigger
-// one more pass over every <script>, from the top.
+// exception is a requested reload, whether it was requested before this call
+// or during it: every <script> then runs again, from the top (startReload).
 func (b *binder) runScripts(res *Result) {
 	if b.executed == nil {
 		b.executed = map[*dom.Node]bool{}
 	}
-	passes := 0
+	if b.coiReloadRequested {
+		b.startReload()
+	}
 	for {
-		for _, s := range collectScripts(b.root) {
-			if b.executed[s.node] {
-				continue
-			}
-			if res.ScriptsRun+res.ScriptsFailed >= maxScripts {
-				if !b.scriptsCapWarned {
-					b.scriptsCapWarned = true
-					b.logf("script cap reached (%d): remaining <script> elements this render will not run", maxScripts)
-				}
-				return
-			}
-			if b.expired() {
-				return
-			}
-			b.executed[s.node] = true
-			src, ok := b.scriptSource(s)
-			if !ok {
-				// A real browser fires "error" on the <script> element itself when
-				// fetching its src fails (404, network error, …), distinct from a
-				// runtime exception during execution (which still fires "load" on
-				// the element — see below — reporting the exception separately via
-				// window's own error event instead). Dynamically-injected script
-				// loaders (webpack/Turbopack's own chunk-loading helper, confirmed
-				// load-bearing live on react.dev) set onerror/onload on the element
-				// specifically to detect this outcome; without it, a failed fetch
-				// left their loading promise pending forever.
-				b.dispatch(s.node, "error", b.newEvent("error"))
-				continue
-			}
-			b.currentScript = s.node
-			ok = b.execute(src, s.name)
-			b.currentScript = nil
-			b.dispatch(s.node, "load", b.newEvent("load"))
-			if ok {
-				res.ScriptsRun++
-			} else {
-				res.ScriptsFailed++
-			}
-		}
-		if !b.coiReloadRequested {
+		b.runNewScripts(res)
+		if !b.coiReloadRequested || !b.startReload() {
 			return
 		}
-		passes++
-		if passes > maxCOIReloadPasses {
-			b.logf("coi reload replay cap reached (%d): runScripts will not replay again", maxCOIReloadPasses)
+	}
+}
+
+// runNewScripts makes one pass over the page's <script> elements, running
+// those not in b.executed.
+func (b *binder) runNewScripts(res *Result) {
+	for _, s := range collectScripts(b.root) {
+		if b.executed[s.node] {
+			continue
+		}
+		if res.ScriptsRun+res.ScriptsFailed >= maxScripts {
+			if !b.scriptsCapWarned {
+				b.scriptsCapWarned = true
+				b.logf("script cap reached (%d): remaining <script> elements this render will not run", maxScripts)
+			}
 			return
 		}
-		b.coiReloadRequested = false
-		b.executed = map[*dom.Node]bool{}
+		if b.expired() {
+			return
+		}
+		b.executed[s.node] = true
+		src, ok := b.scriptSource(s)
+		if !ok {
+			// A real browser fires "error" on the <script> element itself when
+			// fetching its src fails (404, network error, …), distinct from a
+			// runtime exception during execution (which still fires "load" on
+			// the element — see below — reporting the exception separately via
+			// window's own error event instead). Dynamically-injected script
+			// loaders (webpack/Turbopack's own chunk-loading helper, confirmed
+			// load-bearing live on react.dev) set onerror/onload on the element
+			// specifically to detect this outcome; without it, a failed fetch
+			// left their loading promise pending forever.
+			b.dispatch(s.node, "error", b.newEvent("error"))
+			continue
+		}
+		b.currentScript = s.node
+		ok = b.execute(src, s.name)
+		b.currentScript = nil
+		b.dispatch(s.node, "load", b.newEvent("load"))
+		if ok {
+			res.ScriptsRun++
+		} else {
+			res.ScriptsFailed++
+		}
+	}
+}
+
+// startReload answers a requested reload (coiReloadRequested): it drops what
+// belonged to the page being left — which scripts ran, its listeners, timers,
+// observers, custom elements, module cache and Workers — so that the caller
+// can run every <script> again as a freshly loaded page would. It reports
+// false, changing nothing, once maxCOIReloadPasses replays have started.
+//
+// It is a replay, not a navigation: the DOM as the first pass left it and the
+// JS global scope are kept. A script whose top level declares a const, let or
+// class therefore fails on the second pass ("already been declared").
+//
+// Workers are told to stop but not waited for; they stay in b.workers for
+// stopWorkers to clean up.
+func (b *binder) startReload() bool {
+	b.coiReloadRequested = false
+	if b.coiReloadPasses >= maxCOIReloadPasses {
+		b.logf("coi reload replay cap reached (%d): runScripts will not replay again", maxCOIReloadPasses)
+		return false
+	}
+	b.coiReloadPasses++
+	b.executed = map[*dom.Node]bool{}
+	b.listeners = map[*dom.Node]map[string][]*eventListenerEntry{}
+	b.onHandlers = map[*dom.Node]map[string]goja.Value{}
+	b.swContainerListeners = nil
+	b.jobs = nil
+	b.mutationObservers = nil
+	b.customElements = nil
+	b.requireCache = nil
+	for _, w := range b.workers {
+		w.stop.Do(func() { close(w.stopCh) })
+		w.wb.interrupt("page reloaded")
+	}
+	b.lifecycleOwed = b.lifecycleFired
+	return true
+}
+
+// finishReload completes a reload requested too late for the runScripts and
+// dispatchLifecycle calls of its session step, from a load listener or a
+// timer: it replays the scripts, then dispatches DOMContentLoaded and load
+// again if the page being left had already had them.
+func (b *binder) finishReload(res *Result) {
+	if b.coiReloadRequested {
+		b.runScripts(res)
+	}
+	if b.lifecycleOwed {
+		b.dispatchLifecycle(res)
 	}
 }
 
@@ -658,16 +718,7 @@ func (b *binder) execute(src, name string) (ok bool) {
 			ok = false
 		}
 	}()
-	b.vm.ClearInterrupt()
-	// ClearInterrupt wipes any pending interrupt — including the watcher's
-	// one-shot "context cancelled" fired for a context that was ALREADY cancelled
-	// before this script started (the watcher's select fires once, then exits, so
-	// it will not re-fire). Re-arm it here so an already-cancelled context still
-	// interrupts this script immediately instead of letting it run to the budget
-	// timeout.
-	if b.opt.Ctx.Err() != nil {
-		b.vm.Interrupt("context cancelled")
-	}
+	b.resetInterrupt()
 	if _, err := b.vm.RunProgram(prog); err != nil {
 		b.logf("run %s: %v", name, err)
 		return false
@@ -678,6 +729,7 @@ func (b *binder) execute(src, name string) (ok bool) {
 // dispatchLifecycle fires DOMContentLoaded then load, draining queued timers
 // between and after so deferred hydration runs.
 func (b *binder) dispatchLifecycle(res *Result) {
+	b.lifecycleFired, b.lifecycleOwed = true, false
 	b.dispatch(b.docNode, "DOMContentLoaded", b.newEvent("DOMContentLoaded"))
 	b.dispatch(b.windowNode, "DOMContentLoaded", b.newEvent("DOMContentLoaded"))
 	b.drainTimers(res)
@@ -788,9 +840,83 @@ func (b *binder) callSafely(fn goja.Callable, self goja.Value, args ...goja.Valu
 			b.logf("callback panic: %v", r)
 		}
 	}()
-	b.vm.ClearInterrupt()
+	b.resetInterrupt()
 	if _, err := fn(self, args...); err != nil {
 		b.logf("callback: %v", err)
+	}
+}
+
+// resetInterrupt clears an interrupt left over from an earlier script, so the
+// next one can run, unless the render is over. The session watchdog fires
+// only once: were its interrupt simply cleared, nothing would stop the next
+// script. Clearing first closes the race with a watchdog firing meanwhile —
+// either interruptReason already sees why, or the interrupt is still to come.
+func (b *binder) resetInterrupt() {
+	b.vm.ClearInterrupt()
+	if reason := b.interruptReason(); reason != "" {
+		b.vm.Interrupt(reason)
+	}
+}
+
+// interruptReason returns why no script may run any more, "" if one may.
+func (b *binder) interruptReason() string {
+	if !b.outlivesCtx && b.opt.Ctx.Err() != nil {
+		return "context cancelled"
+	}
+	if b.expired() {
+		return "script budget exceeded"
+	}
+	return ""
+}
+
+// withEventBudget runs fn, which dispatches one event from the host. A page
+// kept open answers its user long after its scripts' budget is spent, or the
+// context it was opened with is cancelled: such an event gets a budget of its
+// own. The session's watchdog is wound up again for it rather than joined by a
+// second one: after a cancellation it may still be running, and would cut the
+// event short.
+func (b *binder) withEventBudget(fn func()) {
+	if b.interruptReason() == "" {
+		fn()
+		return
+	}
+	deadman := b.deadman
+	b.setBudget(time.Now().Add(b.opt.Timeout), b.opt.Ctx.Err() != nil)
+	defer b.setBudget(deadman, false)
+	fn()
+}
+
+// setBudget changes when the budget is spent and whether a cancelled context
+// matters. An interrupt decided on the former values is either already raised
+// on return, for resetInterrupt to clear, or never will be.
+func (b *binder) setBudget(deadman time.Time, outlivesCtx bool) {
+	b.budgetMu.Lock()
+	defer b.budgetMu.Unlock()
+	b.deadman, b.outlivesCtx = deadman, outlivesCtx
+	b.watchdog.Stop()
+	if left := time.Until(deadman); left > 0 {
+		b.watchdog.Reset(left)
+	}
+}
+
+// interruptIfOver interrupts the running script if none may run any more. It
+// is what the session's watchdog and context watcher call.
+func (b *binder) interruptIfOver() {
+	b.budgetMu.Lock()
+	defer b.budgetMu.Unlock()
+	if reason := b.interruptReason(); reason != "" {
+		b.interrupt(reason)
+	}
+}
+
+// interrupt stops the script running on b, and the one running on a
+// ServiceWorker of b, which has its own VM. Safe to call from any goroutine.
+func (b *binder) interrupt(reason string) {
+	b.vm.Interrupt(reason)
+	b.swMu.Lock()
+	defer b.swMu.Unlock()
+	if b.runningServiceWorker != nil {
+		b.runningServiceWorker.vm.Interrupt(reason)
 	}
 }
 
@@ -816,6 +942,14 @@ func (b *binder) logMu() *sync.Mutex {
 func (b *binder) setServiceWorker(reg *swRegistration) {
 	b.swMu.Lock()
 	b.serviceWorker = reg
+	b.swMu.Unlock()
+}
+
+// setRunningServiceWorker records under swMu which ServiceWorker of b is
+// running script, nil for none — see inServiceWorker.
+func (b *binder) setRunningServiceWorker(swb *binder) {
+	b.swMu.Lock()
+	b.runningServiceWorker = swb
 	b.swMu.Unlock()
 }
 

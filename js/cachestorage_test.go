@@ -4,8 +4,12 @@
 package js
 
 import (
+	"net/http"
 	"strconv"
 	"testing"
+	"time"
+
+	"github.com/go-webengine/engine/dom"
 )
 
 // TestCachesOpenHasKeysDelete proves the CacheStorage interface itself
@@ -354,4 +358,135 @@ func TestCacheMatchAndDeleteUndefinedRequest(t *testing.T) {
 		t.Fatalf("script failed: %+v logs=%v", res, logs)
 	}
 	mustHave(t, logs, "matchResult=undefined", "deleteResult=false")
+}
+
+// TestCachesOpenLimitsNumberOfCaches: a new name is refused at the limit, an
+// existing one still opens.
+func TestCachesOpenLimitsNumberOfCaches(t *testing.T) {
+	_, logs, res := runJS(t, page(`
+		var all = [];
+		for (var i = 0; i < `+strconv.Itoa(maxCacheNames)+`; i++) all.push(caches.open('c' + i));
+		Promise.all(all).then(function() {
+			return caches.open('c0');
+		}).then(function(c) {
+			console.log('existing=' + typeof c);
+			return caches.open('one more');
+		}).catch(function(e) {
+			console.log('rejected=' + e.name + ':' + e.message);
+			return caches.keys();
+		}).then(function(keys) { console.log('caches=' + keys.length); });
+	`))
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v logs=%v", res, logs)
+	}
+	mustHave(t, logs, "existing=object", "rejected=QuotaExceededError:cache storage limit exceeded",
+		"caches="+strconv.Itoa(maxCacheNames))
+}
+
+func TestCacheDataLimits(t *testing.T) {
+	entry := func(url, body string) *cacheEntry { return &cacheEntry{url: url, body: []byte(body)} }
+	d := &jsCacheData{named: map[string][]*cacheEntry{}}
+	if !d.put("v1", entry("/a", "12345")) {
+		t.Fatal("put refused in an empty store")
+	}
+
+	// As if other entries filled all but 3 of the bytes.
+	d.bytes = maxCacheBytes - 3
+	if d.put("v1", entry("/b", "12")) {
+		t.Error("put accepted one byte more than the limit")
+	}
+	if d.put("v2", entry("/b", "12")) || len(d.named) != 1 || len(d.order) != 1 {
+		t.Errorf("a refused put changed the caches: %v", d.order)
+	}
+	if d.count != 1 || d.bytes != maxCacheBytes-3 {
+		t.Errorf("a refused put changed the totals: count=%d bytes=%d", d.count, d.bytes)
+	}
+	if !d.put("v1", entry("/b", "1")) || d.bytes != maxCacheBytes {
+		t.Errorf("put refused exactly at the limit: bytes=%d", d.bytes)
+	}
+	if !d.put("v1", entry("/a", "123")) || d.bytes != maxCacheBytes-2 || d.count != 2 {
+		t.Errorf("replacing by a smaller entry: count=%d bytes=%d", d.count, d.bytes)
+	}
+
+	// At the limit on entries, only a replacement is accepted.
+	d.count, d.bytes = maxCacheEntries, 100
+	if d.put("v1", entry("/c", "")) {
+		t.Error("put accepted one entry more than the limit")
+	}
+	if !d.put("v1", entry("/b", "")) || d.count != maxCacheEntries {
+		t.Errorf("put refused a replacement at the limit: count=%d", d.count)
+	}
+}
+
+func TestCacheEntrySizeCountsEveryPart(t *testing.T) {
+	e := &cacheEntry{
+		url:        "/abc",
+		statusText: "OK",
+		headers:    http.Header{"Xy": {"1", "234"}},
+		body:       make([]byte, 100),
+	}
+	if got, want := e.size(), 4+2+(2+1)+(2+3)+100; got != want {
+		t.Fatalf("size() = %d, want %d", got, want)
+	}
+}
+
+// TestCacheTotalsFollowDeletes: both ways of deleting give the quota back.
+func TestCacheTotalsFollowDeletes(t *testing.T) {
+	root, err := dom.Parse(page(`
+		var c;
+		caches.open('v1').then(function(opened) {
+			c = opened;
+			return Promise.all([c.put('/a', new Response('aaaa')), c.put('/b', new Response('bb'))]);
+		}).then(function() { console.log('stored'); });
+		function step(name) {
+			return name === 'entry' ? c.delete('/a') : caches.delete('v1');
+		}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := Begin(root, Options{PageURL: testURL, Timeout: 3 * time.Second})
+	defer sess.Close()
+	sess.RunInitial()
+	d := sess.b.cacheStore()
+	total := func() (n int) {
+		for _, entries := range d.named {
+			for _, e := range entries {
+				n += e.size()
+			}
+		}
+		return n
+	}
+	for _, tc := range []struct {
+		step  string
+		count int
+	}{{"", 2}, {"entry", 1}, {"cache", 0}} {
+		if tc.step != "" {
+			if _, err := sess.b.vm.RunString(`step('` + tc.step + `')`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if d.count != tc.count || d.bytes != total() || (d.bytes == 0) != (tc.count == 0) {
+			t.Errorf("after %q: count=%d bytes=%d, want count=%d bytes=%d", tc.step, d.count, d.bytes, tc.count, total())
+		}
+	}
+}
+
+// TestCacheURLsAreResolvedAgainstThePage: a relative and an absolute URL for
+// the same resource name the same entry.
+func TestCacheURLsAreResolvedAgainstThePage(t *testing.T) {
+	_, logs, res := runJS(t, page(`
+		var c;
+		caches.open('v1').then(function(opened) {
+			c = opened;
+			return c.put('a.txt', new Response('relative'));
+		}).then(function() {
+			return c.match(new URL('a.txt', location.href).href);
+		}).then(function(r) { return r.text(); }).then(function(s) {
+			console.log('match=' + s);
+		});
+	`))
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v logs=%v", res, logs)
+	}
+	mustHave(t, logs, "match=relative")
 }

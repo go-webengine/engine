@@ -12,10 +12,15 @@ import (
 	"github.com/dop251/goja"
 )
 
-// maxCacheEntries bounds the total number of entries across every named
-// Cache a single render may accumulate — the same "generous for any real
-// page, bounded worst case" convention as maxCloneNodes (dom.go).
-const maxCacheEntries = 1000
+// These bound what a single render may accumulate in Cache Storage: named
+// caches, entries across all of them, and the bytes those entries hold — the
+// same "generous for any real page, bounded worst case" convention as
+// maxCloneNodes (dom.go).
+const (
+	maxCacheNames   = 1000
+	maxCacheEntries = 1000
+	maxCacheBytes   = 256 << 20
+)
 
 // cacheEntry is a Cache Storage entry held as plain, VM-agnostic Go data,
 // never a *goja.Object: a ServiceWorker's own fetch/install/activate
@@ -38,26 +43,70 @@ type cacheEntry struct {
 	body       []byte
 }
 
+// size is what e counts for against maxCacheBytes.
+func (e *cacheEntry) size() int {
+	n := len(e.url) + len(e.statusText) + len(e.body)
+	for k, vs := range e.headers {
+		for _, v := range vs {
+			n += len(k) + len(v)
+		}
+	}
+	return n
+}
+
 // jsCacheData is the real Cache Storage state — named caches, each an
 // ordered list of entries (first match wins, matching the Cache Standard's
-// own "first match" rule), plus a running total across every named cache
-// shared against maxCacheEntries. Only ever populated on the ROOT binder,
-// lazily, the first time any binder (page or worker/ServiceWorker) touches
-// caches — see cacheMu/cacheStore below, the same root-delegation shape as
-// wasmRT/wasmInstantiateMu (wasm.go) and logMu (js.go).
+// own "first match" rule), plus running totals across every named cache,
+// held under maxCacheEntries and maxCacheBytes. Only ever populated on the
+// ROOT binder, lazily, the first time any binder (page or
+// worker/ServiceWorker) touches caches — see cacheMu/cacheStore below, the
+// same root-delegation shape as wasmRT/wasmInstantiateMu (wasm.go) and logMu
+// (js.go).
 type jsCacheData struct {
 	named map[string][]*cacheEntry
 	order []string // the keys of named, oldest cache first
-	count int
+	count int      // entries in all caches
+	bytes int      // their total size
 }
 
-// create adds an empty cache called name unless there is one already.
-func (d *jsCacheData) create(name string) {
+// create adds an empty cache called name unless there is one already. It
+// reports false if that would exceed maxCacheNames.
+func (d *jsCacheData) create(name string) bool {
 	if _, ok := d.named[name]; ok {
-		return
+		return true
+	}
+	if len(d.named) >= maxCacheNames {
+		return false
 	}
 	d.named[name] = nil
 	d.order = append(d.order, name)
+	return true
+}
+
+// put stores e in the cache called name, in place of the entry with the same
+// URL if there is one. It reports false, changing nothing, if that would
+// exceed one of the limits.
+func (d *jsCacheData) put(name string, e *cacheEntry) bool {
+	entries := d.named[name]
+	i := slices.IndexFunc(entries, func(old *cacheEntry) bool { return old.url == e.url })
+	bytes := d.bytes + e.size()
+	if i >= 0 {
+		bytes -= entries[i].size()
+	} else if d.count >= maxCacheEntries {
+		return false
+	}
+	// create: a script may still hold a cache it has deleted.
+	if bytes > maxCacheBytes || !d.create(name) {
+		return false
+	}
+	d.bytes = bytes
+	if i >= 0 {
+		entries[i] = e
+		return true
+	}
+	d.named[name] = append(entries, e)
+	d.count++
+	return true
 }
 
 // cacheMu returns the mutex guarding the root binder's cache state. Cache
@@ -104,8 +153,11 @@ func (b *binder) installCaches(g *goja.Object) {
 		name := call.Argument(0).String()
 		mu := b.cacheMu()
 		mu.Lock()
-		b.cacheStore().create(name)
+		ok := b.cacheStore().create(name)
 		mu.Unlock()
+		if !ok {
+			return b.rejected(b.domException("QuotaExceededError", "cache storage limit exceeded"))
+		}
 		return b.resolved(b.vm.ToValue(b.newCache(name)))
 	})
 	cs.Set("has", func(call goja.FunctionCall) goja.Value {
@@ -135,6 +187,9 @@ func (b *binder) installCaches(g *goja.Object) {
 		entries, ok := store.named[name]
 		if ok {
 			store.count -= len(entries)
+			for _, e := range entries {
+				store.bytes -= e.size()
+			}
 			delete(store.named, name)
 			store.order = slices.DeleteFunc(store.order, func(n string) bool { return n == name })
 		}
@@ -142,7 +197,7 @@ func (b *binder) installCaches(g *goja.Object) {
 		return b.resolved(b.vm.ToValue(ok))
 	})
 	cs.Set("match", func(call goja.FunctionCall) goja.Value {
-		reqURL, ok := cacheRequestURL(call.Argument(0))
+		reqURL, ok := b.cacheRequestURL(call.Argument(0))
 		if !ok {
 			return b.resolved(goja.Undefined())
 		}
@@ -210,18 +265,22 @@ func optionsFlag(v goja.Value, name string) bool {
 // cacheRequestURL extracts the request URL Cache.put/match key on, from
 // either a plain string or a Request-shaped object's own "url" property
 // (the net.go Request constructor, and sw.js's own FetchEvent.request,
-// both expose "url" this way).
-func cacheRequestURL(v goja.Value) (string, bool) {
+// both expose "url" this way). A relative URL is resolved against b's own
+// page or worker script, so that "/a" and its absolute form are one entry.
+func (b *binder) cacheRequestURL(v goja.Value) (string, bool) {
 	if v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
 		return "", false
 	}
 	if obj, ok := v.(*goja.Object); ok {
-		if u := obj.Get("url"); u != nil && !goja.IsUndefined(u) {
-			return u.String(), true
+		if v = obj.Get("url"); v == nil || goja.IsUndefined(v) {
+			return "", false
 		}
-		return "", false
 	}
-	return v.String(), true
+	u := v.String()
+	if abs, ok := resolveURL(b.opt.PageURL, u); ok {
+		return abs, true
+	}
+	return u, true
 }
 
 // newCache builds one Cache object (named name) with put/match/delete,
@@ -229,7 +288,7 @@ func cacheRequestURL(v goja.Value) (string, bool) {
 func (b *binder) newCache(name string) *goja.Object {
 	o := b.vm.NewObject()
 	o.Set("put", func(call goja.FunctionCall) goja.Value {
-		reqURL, ok := cacheRequestURL(call.Argument(0))
+		reqURL, ok := b.cacheRequestURL(call.Argument(0))
 		if !ok {
 			return b.rejected(b.vm.NewTypeError("Cache.put: invalid request"))
 		}
@@ -243,31 +302,15 @@ func (b *binder) newCache(name string) *goja.Object {
 		}
 		mu := b.cacheMu()
 		mu.Lock()
-		store := b.cacheStore()
-		if store.count >= maxCacheEntries {
-			mu.Unlock()
+		ok = b.cacheStore().put(name, &entry)
+		mu.Unlock()
+		if !ok {
 			return b.rejected(b.domException("QuotaExceededError", "cache storage limit exceeded"))
 		}
-		entries := store.named[name]
-		replaced := false
-		for i := range entries {
-			if entries[i].url == entry.url {
-				entries[i] = &entry
-				replaced = true
-				break
-			}
-		}
-		if !replaced {
-			entries = append(entries, &entry)
-			store.count++
-		}
-		store.create(name) // a script may still hold a cache it has deleted
-		store.named[name] = entries
-		mu.Unlock()
 		return b.resolved(goja.Undefined())
 	})
 	o.Set("match", func(call goja.FunctionCall) goja.Value {
-		reqURL, ok := cacheRequestURL(call.Argument(0))
+		reqURL, ok := b.cacheRequestURL(call.Argument(0))
 		if !ok {
 			return b.resolved(goja.Undefined())
 		}
@@ -282,7 +325,7 @@ func (b *binder) newCache(name string) *goja.Object {
 		return b.resolved(b.vm.ToValue(b.newResponse(cacheEntryResult(found))))
 	})
 	o.Set("delete", func(call goja.FunctionCall) goja.Value {
-		reqURL, ok := cacheRequestURL(call.Argument(0))
+		reqURL, ok := b.cacheRequestURL(call.Argument(0))
 		if !ok {
 			return b.resolved(b.vm.ToValue(false))
 		}
@@ -296,6 +339,7 @@ func (b *binder) newCache(name string) *goja.Object {
 			if e.url == reqURL {
 				removed = true
 				store.count--
+				store.bytes -= e.size()
 				continue
 			}
 			out = append(out, e)

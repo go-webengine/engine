@@ -249,17 +249,13 @@ func TestKeyDownReachesPageScriptAndReportsPrevented(t *testing.T) {
 	}
 }
 
-// TestKeyDownAfterSessionBudgetExpiredStillDispatches guards against the
-// regression a ServiceWorker watchdog review caught: an earlier fix made
-// callSafely itself re-arm the interrupt whenever the session's wall-clock
-// script budget (JSTimeout) had elapsed, but callSafely is also the seam
-// Session.Dispatch uses for ALL live event dispatch (events.go), not just the
-// two ServiceWorker loops the fix targeted. That would have killed an
-// ordinary, finite keydown handler just because the session had been open
-// longer than JSTimeout, even though the handler itself never ran away. The
-// real fix stays scoped to serviceworker.go's own dispatch loops; this test
-// pins the contract that Dispatch (via KeyDown here) keeps working no matter
-// how long the session has been idle since open.
+// TestKeyDownAfterSessionBudgetExpiredStillDispatches pins the contract that
+// Dispatch (via KeyDown here) keeps working no matter how long the session has
+// been idle since open. callSafely refuses to run a script once the budget
+// (JSTimeout) is spent, and live event dispatch goes through it too: without a
+// budget of its own (withEventBudget, js/js.go), an ordinary, finite keydown
+// handler would be killed just because the page had been open longer than
+// JSTimeout.
 func TestKeyDownAfterSessionBudgetExpiredStillDispatches(t *testing.T) {
 	const src = `<html><body><input id="a">
 		<div id="log">none</div>

@@ -4,6 +4,8 @@
 package js
 
 import (
+	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -71,6 +73,85 @@ func TestSessionDispatchReportsPreventDefault(t *testing.T) {
 
 	if prevented := sess.Dispatch(form, "submit", EventInit{Bubbles: true, Cancelable: true}); !prevented {
 		t.Fatal("Dispatch: want defaultPrevented=true, the listener called preventDefault()")
+	}
+}
+
+// TestSessionDispatchBudget covers events that reach a page whose scripts'
+// budget is spent or whose context is cancelled: a finite handler still runs,
+// and one that never returns is stopped, along with the listeners after it.
+func TestSessionDispatchBudget(t *testing.T) {
+	const finite = `console.log('first')`
+	const runaway = `console.log('first'); while (true) {}`
+	for _, tc := range []struct {
+		name                          string
+		handler                       string
+		timeout                       time.Duration
+		spent, cancelled, cancelInRun bool
+		wantSecond                    bool
+	}{
+		{"spent, finite", finite, time.Minute, true, false, false, true},
+		{"cancelled, finite", finite, time.Minute, false, true, false, true},
+		{"spent and cancelled, finite", finite, time.Minute, true, true, false, true},
+		{"spent, runaway", runaway, 200 * time.Millisecond, true, false, false, false},
+		{"cancelled, runaway", runaway, 200 * time.Millisecond, false, true, false, false},
+		{"in budget, cancelled while running", runaway, time.Minute, false, false, true, false},
+		{"spent, cancelled while running", runaway, time.Minute, true, false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, err := dom.Parse(`<html><body><button>Go</button><script>
+				var b = document.querySelector('button');
+				b.addEventListener('click', function(){ ` + tc.handler + ` });
+				b.addEventListener('click', function(){ console.log('second') });
+			</script></body></html>`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			var first, second int
+			sess := Begin(root, Options{PageURL: "https://demo.test/", Timeout: tc.timeout, Ctx: ctx,
+				Log: func(l string) {
+					switch {
+					case strings.HasSuffix(l, "first"):
+						first++
+						if tc.cancelInRun {
+							cancel()
+						}
+					case strings.HasSuffix(l, "second"):
+						second++
+					}
+				}})
+			defer sess.Close()
+			sess.RunInitial()
+			if tc.spent {
+				sess.b.setBudget(time.Now().Add(-time.Second), false)
+			}
+			if tc.cancelled {
+				cancel()
+			}
+			deadman := sess.b.deadman
+
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				sess.Dispatch(dom.Find(root, "button"), "click", EventInit{Bubbles: true})
+			}()
+			select {
+			case <-done:
+			case <-time.After(20 * time.Second):
+				t.Fatal("Dispatch did not return")
+			}
+
+			if first != 1 {
+				t.Errorf("first listener ran %d times, want 1", first)
+			}
+			if got := second == 1; got != tc.wantSecond {
+				t.Errorf("second listener ran = %v, want %v", got, tc.wantSecond)
+			}
+			if !sess.b.deadman.Equal(deadman) || sess.b.outlivesCtx {
+				t.Error("the event's own budget outlived the event")
+			}
+		})
 	}
 }
 
