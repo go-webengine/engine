@@ -1202,6 +1202,10 @@ PNGs, measured vs headless Chrome) is in [`FIDELITY.md`](FIDELITY.md) and
   (2026-12-24), including the dirty-rectangle form. One bitmap is limited to
   67,108,864 pixels (8192×8192): `createImageData` throws a `RangeError`
   above that, and a larger canvas draws nothing.
+- **Resizing a canvas** (2026-12-24), through the `width`/`height` properties
+  or attributes and even to the same size, clears its bitmap and returns its
+  2D context to the default state: an empty path and a `#000000` `fillStyle`.
+  The attributes follow HTML's integer rules, so `width="4px"` is 4.
 
 **Honest limits (not overclaimed)**
 

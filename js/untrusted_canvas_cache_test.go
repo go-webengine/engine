@@ -74,7 +74,9 @@ func TestCanvasOversizedElementDrawsNothing(t *testing.T) {
 		{"putImageData", "ctx.putImageData(ctx.createImageData(1, 1), 0, 0);"},
 	} {
 		for _, size := range []string{
-			"c.width = Math.pow(2, 40); c.height = 1024;",
+			"c.width = Math.pow(2, 40); c.height = 1024;", // 2^40 converts to 0
+			"c.width = Math.pow(2, 30); c.height = Math.pow(2, 30);",
+			"c.setAttribute('width', '2147483647'); c.setAttribute('height', '2147483647');",
 			"c.width = 8192; c.height = 8193;",
 		} {
 			t.Run(c.name+" "+size, func(t *testing.T) {

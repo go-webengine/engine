@@ -56,11 +56,9 @@ func withIframeDepth(ctx context.Context, d int) context.Context {
 // handled separately by refreshIframeImages below — this function only
 // ever (re-)loads from `src`/`srcdoc` itself.
 // replacedDim parses a width/height content attribute as a non-negative
-// integer, or def if absent/invalid — the HTML Standard's own default for
-// <canvas> (js/canvas.go's canvasDim) and <iframe> alike (both default to
-// 300x150, HTML Standard §4.8.5/§4.12.5); kept as its own small copy here
-// rather than exported across the js/engine package boundary for one
-// three-line helper.
+// integer, or def if absent/invalid. It is not js/canvas.go's canvasDim: a
+// <canvas> reads "50%" as 50, while on an <iframe> that is a percentage, a
+// form this function does not resolve and gives def for.
 func replacedDim(n *dom.Node, name string, def int) int {
 	v, ok := n.Attribute(name)
 	if !ok {
