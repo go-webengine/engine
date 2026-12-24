@@ -149,6 +149,30 @@ func TestFetchScriptNonHTTPSchemeNeverReachesTheTransport(t *testing.T) {
 	}
 }
 
+// net/url does not round-trip every URL it accepts: a raw non-ASCII byte in an
+// IPv6 zone parses, String() writes it back percent-encoded, and the parser
+// then refuses that escape. So resolveURL can return an "http" URL that
+// http.NewRequestWithContext rejects, and a page chooses its own <script src>.
+// Without fetchScript's check on that error the request is nil and the next
+// line dereferences it.
+func TestFetchScriptUnrequestableURLFails(t *testing.T) {
+	for _, src := range []string{"http://[fe80::1%25é]/x.js", "http://[::%25\xff]"} {
+		abs, ok := resolveURL(testURL, src)
+		if !ok || !strings.HasPrefix(abs, "http") {
+			t.Fatalf("resolveURL(%q) = %q, %v: the input no longer reaches the request", src, abs, ok)
+		}
+		if _, err := http.NewRequest(http.MethodGet, abs, nil); err == nil {
+			t.Fatalf("http.NewRequest accepts %q: the input no longer exercises the check", abs)
+		}
+		b := &binder{opt: Options{PageURL: testURL, Client: http.DefaultClient, Ctx: context.Background()}}
+		mustNotPanic(t, "fetchScript", func() {
+			if _, ok := b.fetchScript(src); ok {
+				t.Fatalf("fetchScript(%q) succeeded, want a failure", src)
+			}
+		})
+	}
+}
+
 // A response whose body read fails mid-stream (after a 200 status already
 // succeeded) must fail fetchScript, distinct from TestDoRequestRejectsResponseOverTheLimit's
 // own size-limit rejection in net_test.go — io.ReadAll's error path, not its

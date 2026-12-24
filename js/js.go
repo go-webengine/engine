@@ -953,14 +953,9 @@ func (b *binder) fetchScript(src string) (string, bool) {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, abs, nil)
 	if err != nil {
-		// Confirmed unreachable: by this point abs has already round-tripped
-		// through url.Parse twice inside resolveURL and been reassembled via
-		// .String(), and already starts with "http" (checked above).
-		// net/http.NewRequestWithContext's own source shows its only error
-		// paths are an invalid method, a URL that fails url.Parse, or a nil
-		// Context; none apply here. No input was found, across repeated
-		// empirical round-trips, that passes resolveURL and the "http"
-		// prefix check yet still fails this call.
+		// Reachable from a page: url.URL.String() percent-encodes a non-ASCII
+		// byte in an IPv6 zone ("http://[fe80::1%25é]/"), and url.Parse
+		// refuses that escape when it reads the string back.
 		return "", false
 	}
 	if b.opt.UserAgent != "" {
