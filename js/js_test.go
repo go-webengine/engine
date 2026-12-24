@@ -1817,9 +1817,10 @@ func TestTimeout(t *testing.T) {
 	if el := time.Since(start); el > 2*time.Second {
 		t.Fatalf("timeout not enforced, took %v", el)
 	}
-	// The infinite script fails; the second is skipped because the budget expired.
-	if res.ScriptsFailed < 1 {
-		t.Fatalf("expected a failed script, got %+v", res)
+	// The infinite script fails; the second is skipped because the budget
+	// expired: it is never started, so it does not count as failed either.
+	if res.ScriptsFailed != 1 {
+		t.Fatalf("expected exactly one failed script, got %+v", res)
 	}
 	if res.ScriptsRun != 0 {
 		t.Fatalf("second script should have been skipped by budget: %+v", res)
