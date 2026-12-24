@@ -180,6 +180,23 @@ func parseFontSrc(v string) []FontSrc {
 	return out
 }
 
+// dropBadSources returns what is left of a declaration that contains a bad
+// string: nothing, except for src, whose sources are parsed one by one (CSS
+// Fonts 4 §4.3.1), so that only those holding the bad string go.
+func dropBadSources(chunk string) string {
+	name, list, _ := strings.Cut(chunk, ":")
+	if !strings.EqualFold(strings.TrimSpace(name), "src") {
+		return ""
+	}
+	var good []string
+	for _, entry := range splitTopLevelCommas(list) {
+		if !hasBadString(entry) {
+			good = append(good, entry)
+		}
+	}
+	return "src:" + strings.Join(good, ",")
+}
+
 // urlToken extracts the url(...) target of one src entry, unquoted.
 //
 // It and formatHint match in place (indexFold) rather than lowercasing a
@@ -227,15 +244,18 @@ func formatHint(entry string) string {
 }
 
 // splitTopLevelCommas splits on commas that are not inside parentheses or a
-// quoted string — src entries carry both.
+// quoted string — src entries carry both. An escaped character is never a
+// delimiter.
 func splitTopLevelCommas(v string) []string {
 	var out []string
 	depth, quote, start := 0, byte(0), 0
 	for i := 0; i < len(v); i++ {
 		c := v[i]
 		switch {
+		case c == '\\':
+			i++
 		case quote != 0:
-			if c == quote {
+			if c == quote || isCSSNewline(c) {
 				quote = 0
 			}
 		case c == '"' || c == '\'':
