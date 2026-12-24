@@ -407,7 +407,7 @@ func (w *jsWorker) run(src, name string) {
 	// stops this loop — see terminate()/self-close()/Session.Close's own
 	// stopWorkers, and postToWorker's own send side, which only ever sends,
 	// never closes). A second receive-form here would be unreachable dead
-	// code, like Session.Done's own now-removed pageDoneResult nil-check.
+	// code.
 	ticker := time.NewTicker(workerTickInterval)
 	defer ticker.Stop()
 	// The condition matters when a message is waiting as well: select would

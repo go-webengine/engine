@@ -282,27 +282,28 @@ func (s *Session) Result() Result { return s.res }
 // when Options.EnableDoneSignal is set — see install()'s own doc comment),
 // and the value it passed, converted via goja's Export the same way Eval's
 // own return value is; a value whose getters throw or do not return within
-// Options.Timeout comes back as nil. ok is always false when EnableDoneSignal was never
-// set, since the global was never installed for a page to call.
-//
-// No nil-check needed on pageDoneResult here: the only place that sets
-// pageDone to true (window.go's own __webengineDone closure) sets
-// pageDoneResult in that same assignment, to call.Argument(0) — which is
-// never Go-nil, even when the page calls __webengineDone() with no
-// argument at all (goja's own FunctionCall.Argument returns Undefined(),
-// a non-nil goja.Value, for an out-of-range index).
+// Options.Timeout comes back as nil. The first call that finds the page done
+// converts the value; later ones return that same map or slice, not a copy, and
+// do not see what the page changed since. ok is always false when
+// EnableDoneSignal was never set, since the global was never installed for a
+// page to call.
 func (s *Session) Done() (value interface{}, ok bool) {
 	if !s.b.pageDone {
 		return nil, false
 	}
-	// The conversion can call the page's own getters. Not withEventBudget: a
-	// host that polls Done would keep renewing what RunPending may use.
-	s.guard(func() {
-		s.b.withBudget(time.Now().Add(s.b.opt.Timeout), s.b.opt.Ctx.Err() != nil, func() {
-			value = s.b.pageDoneResult.Export()
+	// __webengineDone never leaves pageDoneResult nil (a missing argument is
+	// goja's Undefined()), so nil means converted. It is dropped first: the
+	// page's getters may stop the conversion, which must not be tried again.
+	if result := s.b.pageDoneResult; result != nil {
+		s.b.pageDoneResult = nil
+		// Not withEventBudget: that would renew what RunPending may use.
+		s.guard(func() {
+			s.b.withBudget(time.Now().Add(s.b.opt.Timeout), s.b.opt.Ctx.Err() != nil, func() {
+				s.b.pageDoneValue = result.Export()
+			})
 		})
-	})
-	return value, true
+	}
+	return s.b.pageDoneValue, true
 }
 
 // Expired reports whether this session's own wall-clock budget (Options.

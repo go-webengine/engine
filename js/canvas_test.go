@@ -438,3 +438,46 @@ func TestCanvasResizeClearsPixels(t *testing.T) {
 		t.Fatal("CanvasPixels should be nil after a width/height set, even to the same value")
 	}
 }
+
+// TestCanvasAttributeResizeClearsPixels: the width and height attributes
+// resize the bitmap like the IDL setters do. The first case keeps the pixel
+// count, so a buffer kept by mistake has the right length and the wrong shape.
+func TestCanvasAttributeResizeClearsPixels(t *testing.T) {
+	for _, c := range []struct {
+		name, script string
+		w, h         int
+	}{
+		{"setAttribute swaps the sides", `c.setAttribute('width', '2'); c.setAttribute('height', '8');`, 2, 8},
+		{"setAttribute to the same value", `c.setAttribute('width', '8');`, 8, 2},
+		// 150 is the default height, so the size, and the buffer's, stay the same.
+		{"removeAttribute", `c.height = 150; ctx.fillRect(0, 0, 8, 2); c.removeAttribute('height');`, 8, 150},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, _, res := runJS(t, canvasPage(`
+				var c = document.getElementById('c');
+				c.width = 8; c.height = 2;
+				var ctx = c.getContext('2d');
+				ctx.fillStyle = 'red';
+				ctx.fillRect(0, 0, 8, 2);
+				`+c.script+`
+				ctx.fillRect(1, 1, 1, 1);
+			`))
+			if res.ScriptsFailed != 0 {
+				t.Fatalf("script failed: %+v", res)
+			}
+			n := byID(root, "c")
+			if n.CanvasW != c.w || n.CanvasH != c.h || len(n.CanvasPixels) != c.w*c.h*4 {
+				t.Fatalf("bitmap is %dx%d in %d bytes, want %dx%d", n.CanvasW, n.CanvasH, len(n.CanvasPixels), c.w, c.h)
+			}
+			for i := 0; i < c.w*c.h; i++ {
+				want := byte(0)
+				if i == c.w+1 {
+					want = 255
+				}
+				if a := n.CanvasPixels[i*4+3]; a != want {
+					t.Errorf("alpha at (%d,%d) = %d, want %d", i%c.w, i/c.w, a, want)
+				}
+			}
+		})
+	}
+}

@@ -82,17 +82,23 @@ const maxCanvasPixels = 1 << 26
 // for positive w and h. It divides because w*h can wrap around.
 func canvasTooLarge(w, h int) bool { return w > maxCanvasPixels/h }
 
-// setCanvasDim backs the width/height IDL setters: HTML Standard §4.12.5 —
-// set the corresponding content attribute, then the bitmap (if any exists
-// yet) is cleared to fully transparent black. A resize always discards
-// whatever was drawn, matching a real browser exactly.
+// setCanvasDim backs the width/height IDL setters: they set the
+// corresponding content attribute, which clears the bitmap.
 func (b *binder) setCanvasDim(n *dom.Node, name string, v int) {
 	if v < 0 {
 		v = 0
 	}
 	b.setAttr(n, name, strconv.Itoa(v))
-	n.CanvasPixels = nil
-	n.CanvasW, n.CanvasH = 0, 0
+}
+
+// resetCanvasBitmap drops n's bitmap when attribute name gives its size: HTML
+// Standard §4.12.5 clears it whenever width or height is set or removed, even
+// to the value it had. Only a canvas ever has one.
+func resetCanvasBitmap(n *dom.Node, name string) {
+	if name == "width" || name == "height" {
+		n.CanvasPixels = nil
+		n.CanvasW, n.CanvasH = 0, 0
+	}
 }
 
 // newCanvas2D builds one <canvas>'s CanvasRenderingContext2D: a mutable
