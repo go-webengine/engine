@@ -297,9 +297,10 @@ func jpegPhoto(img image.Image) (data []byte, ok bool) {
 // are or with each row under the PNG filter of least absolute sum, whichever
 // is shorter. It cannot be asked for the size: a document writes every image
 // registered with it, drawn or not. So the two are tried here in turn. The
-// first is pdfkit's own stream. The second is asked of image/png, whose
-// container adds some 60 bytes and 12 per 32 KiB: an image that fits by less
-// than that may be answered false, and is then stored as JPEG.
+// first is pdfkit's own stream. The second is an estimate, asked of image/png:
+// it adds the container of a PNG file, and between filters of equal sum it does
+// not choose the one pdfkit does. So when the JPEG and the filtered form are
+// close in size, the answer may be wrong either way, and the larger is stored.
 //
 // Both stop at the first write past limit. A photograph, whose lossless form
 // is many times its JPEG, so costs a fraction of the two encodings.
