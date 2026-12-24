@@ -1085,7 +1085,8 @@ PNGs, measured vs headless Chrome) is in [`FIDELITY.md`](FIDELITY.md) and
   a 50 MiB default, negative disables the guard); a write/truncate that
   would exceed it throws `QuotaExceededError` with no partial change.
   `createSyncAccessHandle` takes a real exclusive lock per file
-  (`NoModificationAllowedError` on a second concurrent open).
+  (`NoModificationAllowedError` on a second concurrent open). A Worker that
+  stops, for whatever reason, releases the locks its script still held.
 - **`wgslmsl`: a pure-Go WGSL→MSL compute-shader translator** (2026-11-05,
   engine#345, package `wgslmsl`): the first piece of WebGPU compute support
   (M5). Parses and type-checks with `go-gfx/wgsl` (a pure-Go, CTS-conformant
