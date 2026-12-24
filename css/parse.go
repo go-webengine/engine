@@ -436,7 +436,7 @@ func ParseDeclarations(body string) []Declaration {
 	for _, chunk := range splitDeclChunks(body) {
 		// Before the trim, which would remove the newline that cut the string.
 		if hasBadString(chunk) {
-			continue
+			chunk = dropBadSources(chunk)
 		}
 		chunk = strings.TrimSpace(chunk)
 		if chunk == "" {

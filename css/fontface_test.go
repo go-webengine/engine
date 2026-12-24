@@ -188,11 +188,21 @@ func TestParseFontFacesMalformedForms(t *testing.T) {
 	if faces := ParseFontFaces(`@font-face { font-family: C; src: url(a.ttf; }`, Media{}); len(faces) != 0 {
 		t.Errorf("an unterminated url() must not make a face: %+v", faces)
 	}
-	// The unclosed quote is a string that runs to the end of its line (CSS
-	// Syntax 3 §4.3.5), so the closing brace is on the next one.
-	faces := ParseFontFaces("@font-face { font-family: C; src: url(a.ttf) format('truetype;\n }", Media{})
+	faces := ParseFontFaces("@font-face { font-family: C; src: url(a.ttf) format(truetype; }", Media{})
 	if len(faces) != 1 || faces[0].Srcs[0].Format != "" {
 		t.Errorf("an unterminated format() must leave the hint empty: %+v", faces)
+	}
+	// The unclosed quote is a string cut at the end of its line (CSS Syntax 3
+	// §4.3.5), so the closing brace is on the next one. Only the source that
+	// holds it is invalid (CSS Fonts 4 §4.3.1); with no other, there is no face.
+	if faces := ParseFontFaces("@font-face { font-family: C; src: url(a.ttf) format('truetype;\n }", Media{}); len(faces) != 0 {
+		t.Errorf("a source with a bad string must not make a face: %+v", faces)
+	}
+	for _, src := range []string{"url(a.ttf), url(b.ttf) format('truetype;\n", "'x\n, url(a.ttf)"} {
+		faces := ParseFontFaces("@font-face { font-family: C; SRC: "+src+" }", Media{})
+		if len(faces) != 1 || len(faces[0].Srcs) != 1 || faces[0].Srcs[0].URL != "a.ttf" {
+			t.Errorf("src: %q must keep a.ttf alone: %+v", src, faces)
+		}
 	}
 	// A weight past any real one is not a weight.
 	over := ParseFontFaces(`@font-face { font-family: C; font-weight: 99999; src: url(a.ttf); }`, Media{})
