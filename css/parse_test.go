@@ -903,6 +903,16 @@ func TestApplyFontVariantNumeric(t *testing.T) {
 	}
 }
 
+// TestParseFontFeatureSettingsWantsAQuote: only a quote opens a tag. Any other
+// character repeated around four others must not pass for a pair of quotes.
+func TestParseFontFeatureSettingsWantsAQuote(t *testing.T) {
+	for _, bad := range []string{"xpnumx", "`pnum`", `"lnum", xpnumx`} {
+		if got, ok := parseFontFeatureSettings(bad); ok {
+			t.Errorf("parseFontFeatureSettings(%s) = %v, want it refused", bad, got)
+		}
+	}
+}
+
 // TestApplyFontFeatureSettings covers font-feature-settings' own raw
 // tag/on-off syntax (CSS Fonts 4 §6.12), case-sensitive unlike every other
 // property apply matches on, since OpenType feature tags are case-sensitive.
