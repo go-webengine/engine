@@ -529,10 +529,20 @@ func (b *binder) newWorker(call goja.ConstructorCall) *goja.Object {
 	b.workers = append(b.workers, w)
 
 	go w.run(src, call.Argument(0).String())
-	select {
-	case <-w.ready:
-	case <-time.After(time.Until(b.deadman)):
-		w.kill()
+	// b may itself be a Worker that is being stopped. It has to notice while it
+	// waits: whoever stops it reads b.workers soon after.
+	stopped := time.NewTicker(workerTickInterval)
+	defer stopped.Stop()
+	for waiting := true; waiting; {
+		select {
+		case <-w.ready:
+			waiting = false
+		case <-stopped.C:
+			if b.interruptReason() != "" {
+				w.kill()
+				waiting = false
+			}
+		}
 	}
 	// Deliberately NOT drained here directly: the worker's own top-level
 	// script can (and commonly does — a "ready"/handshake message is an

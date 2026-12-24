@@ -313,6 +313,24 @@ func TestLateNestedWorkerClose(t *testing.T) {
 	stopped(t, nested)
 }
 
+// TestCloseWhileNestedWorkerStarts: a Worker waiting for its own Worker to start
+// has returned when Close goes on to free what both own.
+func TestCloseWhileNestedWorkerStarts(t *testing.T) {
+	sess, w := lateWorker(t, `if (self.location.search) { while (true) {} }
+		setTimeout(function() { new Worker('/w.js?nested'); }, 0);`, time.Minute)
+	time.Sleep(10 * workerTickInterval) // into the nested Worker's script
+	within(t, "Close", sess.Close)
+	select {
+	case <-w.done:
+	default:
+		t.Fatal("Close went on while the Worker still ran")
+	}
+	if n := len(w.wb.workers); n != 1 {
+		t.Fatalf("%d nested Workers, want 1", n)
+	}
+	stopped(t, w.wb.workers[0])
+}
+
 // TestWorkerStopsOnCancel: a cancelled context stops a Worker's script, and the
 // page's that waits for it to start, without waiting for the budget.
 func TestWorkerStopsOnCancel(t *testing.T) {
