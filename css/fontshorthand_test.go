@@ -4,6 +4,7 @@
 package css
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -32,6 +33,8 @@ func TestFontShorthandExpansion(t *testing.T) {
 			{Property: "font-style", Value: tc.style}, {Property: "font-weight", Value: tc.weight},
 			{Property: "font-size", Value: tc.size}, {Property: "line-height", Value: tc.lineH},
 			{Property: "font-family", Value: tc.family},
+			{Property: "font-variant-numeric", Value: "normal"},
+			{Property: "font-feature-settings", Value: "normal"},
 		}
 		if len(got) != len(want) {
 			t.Errorf("%q -> %v", tc.in, got)
@@ -43,8 +46,14 @@ func TestFontShorthandExpansion(t *testing.T) {
 			}
 		}
 	}
-	if d := ParseDeclarations("font:14px Arial !important"); len(d) != 5 || !d[0].Important || !d[4].Important {
-		t.Errorf("!important lost: %v", d)
+	d := ParseDeclarations("font:14px Arial !important")
+	if len(d) != 7 {
+		t.Errorf("font:14px Arial !important -> %v", d)
+	}
+	for _, decl := range d {
+		if !decl.Important {
+			t.Errorf("!important lost on %v", decl)
+		}
 	}
 	// Invalid or unresolvable at parse time: nothing, as before.
 	for _, bad := range []string{`bold Arial`, `12px`, `12px/`, `12px /`, `12px/1.5`, `inherit`, `var(--f)`, `italic`} {
@@ -64,5 +73,31 @@ func TestFontShorthandCascade(t *testing.T) {
 	q := styleOf(t, `<html><head><style>q{font:32px Foo; font-size:20px}</style></head><body><q>b</q></body></html>`, "q")
 	if q.FontSize != 20 || q.FontFamily.Names != "foo" {
 		t.Errorf("q: size %v family %q", q.FontSize, q.FontFamily.Names)
+	}
+}
+
+// font-variant-numeric and font-feature-settings inherit, and the shorthand
+// resets both (CSS Fonts 4 §2.7, "Reset Implicitly") whether the value came
+// from the parent or from an earlier declaration of the same rule; a longhand
+// written after the shorthand still applies.
+func TestFontShorthandResetsFontFeatures(t *testing.T) {
+	const page = `<html><head><style>
+		div{font-variant-numeric:tabular-nums;font-feature-settings:"ss01"}
+		%s
+	</style></head><body><div><p>1</p></div></body></html>`
+	for _, tc := range []struct {
+		rule string
+		want []string
+	}{
+		{``, []string{"tnum", "ss01"}},
+		{`p{font:16px serif}`, nil},
+		{`p{font-variant-numeric:ordinal;font-feature-settings:"ss02";font:16px serif}`, nil},
+		{`p{font:16px serif;font-variant-numeric:ordinal;font-feature-settings:"ss02"}`, []string{"ordn", "ss02"}},
+		{`p{font:16px}`, []string{"tnum", "ss01"}}, // invalid shorthand: resets nothing
+	} {
+		p := styleOf(t, strings.Replace(page, "%s", tc.rule, 1), "p")
+		if got := p.ActiveFontFeatures(); !slices.Equal(got, tc.want) {
+			t.Errorf("%q: features %v, want %v", tc.rule, got, tc.want)
+		}
 	}
 }

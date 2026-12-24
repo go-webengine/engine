@@ -4,6 +4,7 @@
 package paint
 
 import (
+	"math"
 	"os"
 	"testing"
 
@@ -29,7 +30,7 @@ func ebGaramondFamily(t *testing.T) (*Fonts, css.FontFamily) {
 	t.Helper()
 	data, err := os.ReadFile("testdata/ebgaramond-regular.ttf")
 	if err != nil {
-		t.Skip(err)
+		t.Fatal(err) // committed with the tests: missing is a broken checkout, not a skip
 	}
 	f := NewFonts()
 	if err := f.Register("EB Garamond Test", 400, false, data); err != nil {
@@ -84,6 +85,29 @@ func TestStyleActiveFontFeaturesDrivesMeasure(t *testing.T) {
 	plain := f.Measure("11", fam, 48, 400, false)
 	if got == plain {
 		t.Errorf("Measure via st.ActiveFontFeatures() = %v, want different from the plain default %v", got, plain)
+	}
+}
+
+// TestPaintAdvancesAsMeasuredWithFontFeatures is the painting half: the pen
+// drawTextAt returns must have moved by exactly the width layout reserved with
+// Measure. Shaping with the features on one side only would leave the text
+// overlapping what follows it, or a gap after it.
+func TestPaintAdvancesAsMeasuredWithFontFeatures(t *testing.T) {
+	f, fam := ebGaramondFamily(t)
+	const x = 4.0
+	advance := func(tags ...string) float64 {
+		t.Helper()
+		dst := white(120, 80)
+		st := &css.Style{FontFamily: fam, FontSize: 48, FontWeight: 400, Color: css.Color{A: 255}, FontVariantNumeric: tags}
+		got := drawTextAt(dst, newTestPainter(dst), f, st, "11", x, 60, st.Color, dst.Bounds()) - x
+		want := f.Measure("11", fam, 48, 400, false, st.ActiveFontFeatures()...)
+		if math.Abs(got-want) > 1e-9 {
+			t.Errorf("%v: drawTextAt advanced by %v, Measure says %v", tags, got, want)
+		}
+		return got
+	}
+	if plain, pnum := advance(), advance("pnum"); plain == pnum {
+		t.Errorf(`drawTextAt advanced by %v with and without "pnum", want different widths`, plain)
 	}
 }
 

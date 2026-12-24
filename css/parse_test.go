@@ -869,6 +869,28 @@ func TestApplyFontVariantNumeric(t *testing.T) {
 	if want := []string{"onum"}; !slices.Equal(s.FontVariantNumeric, want) {
 		t.Errorf("font-variant-numeric:Oldstyle-Nums = %v, want %v", s.FontVariantNumeric, want)
 	}
+	// One keyword of each group, in any order.
+	apply("slashed-zero ordinal stacked-fractions proportional-nums lining-nums")
+	valid := []string{"zero", "ordn", "afrc", "pnum", "lnum"}
+	if !slices.Equal(s.FontVariantNumeric, valid) {
+		t.Errorf("font-variant-numeric, all groups = %v, want %v", s.FontVariantNumeric, valid)
+	}
+	// A value outside the grammar is ignored: the value set above stays.
+	for _, bad := range []string{
+		"", "bogus", "lining-nums bogus", "normal lining-nums", "lining-nums normal", "normal normal",
+		"lining-nums oldstyle-nums", "proportional-nums tabular-nums", "diagonal-fractions stacked-fractions",
+		"ordinal ordinal", "slashed-zero slashed-zero", "lining-nums, ordinal",
+	} {
+		apply(bad)
+		if !slices.Equal(s.FontVariantNumeric, valid) {
+			t.Errorf("invalid font-variant-numeric:%s changed the value to %v", bad, s.FontVariantNumeric)
+			s.FontVariantNumeric = valid
+		}
+	}
+	apply("initial")
+	if s.FontVariantNumeric != nil {
+		t.Errorf("font-variant-numeric:initial = %v, want nil", s.FontVariantNumeric)
+	}
 
 	// unset on an inherited property re-inherits the parent's value.
 	parent := initialStyle()
@@ -904,28 +926,38 @@ func TestApplyFontFeatureSettings(t *testing.T) {
 	if want := []FontFeature{{Tag: "PNUM", On: true}}; !slices.Equal(s.FontFeatureSettings, want) {
 		t.Errorf(`font-feature-settings:"PNUM" = %v, want %v (tag case preserved)`, s.FontFeatureSettings, want)
 	}
-	// Malformed entries are skipped individually (CSS Syntax 3 error
-	// recovery), not failing the whole declaration: an empty entry (stray
-	// comma), an unquoted tag, and a tag whose quoted length isn't 4.
-	apply(`"pnum", , unquoted, "toolong5"`)
-	if want := []FontFeature{{Tag: "pnum", On: true}}; !slices.Equal(s.FontFeatureSettings, want) {
-		t.Errorf(`font-feature-settings:malformed entries = %v, want %v (only "pnum" valid)`, s.FontFeatureSettings, want)
+	apply(`"tnum" on, 'zero' OFF`) // the "on"/"off" keywords, spelled out
+	valid := []FontFeature{{Tag: "tnum", On: true}, {Tag: "zero", On: false}}
+	if !slices.Equal(s.FontFeatureSettings, valid) {
+		t.Errorf(`font-feature-settings:"tnum" on, 'zero' OFF = %v, want %v`, s.FontFeatureSettings, valid)
 	}
-	apply(`"lnum`) // unterminated quote: the one entry is skipped
-	if s.FontFeatureSettings != nil {
-		t.Errorf(`font-feature-settings:unterminated quote = %v, want nil`, s.FontFeatureSettings)
+	// One bad entry invalidates the whole declaration, which is then ignored:
+	// the value set above stays.
+	for _, bad := range []string{
+		``, `"pnum",`, `,"pnum"`, `"pnum", , "lnum"`, // empty entries
+		`pnum`, `"pnum", unquoted`, `normal, "pnum"`, // not a string
+		`"lnum`, `"pnum", 'lnum"`, // unterminated
+		`"num"`, `"toolong5"`, `"é12"`, "\"a\tbc\"", "\"ab\x7fc\"", // not four characters of U+0020–007E
+		`"frac" bogus`, `"frac" 1.5`, `"frac" 1 1`, `"frac" on off`, // not one integer, on or off
+		`"lnum" -1`, `"lnum" -99999999999999999999`, // negative
+	} {
+		apply(bad)
+		if !slices.Equal(s.FontFeatureSettings, valid) {
+			t.Errorf("invalid font-feature-settings:%s changed the value to %v", bad, s.FontFeatureSettings)
+			s.FontFeatureSettings = valid
+		}
 	}
-	apply(`"tnum" on, "zero" off`) // the "on"/"off" keywords, spelled out
-	if want := []FontFeature{{Tag: "tnum", On: true}, {Tag: "zero", On: false}}; !slices.Equal(s.FontFeatureSettings, want) {
-		t.Errorf(`font-feature-settings:"tnum" on, "zero" off = %v, want %v`, s.FontFeatureSettings, want)
+	// The ends of the tag's character range, and an integer beyond int.
+	apply("\" ~ ~\" 99999999999999999999, \"a,b1\" +0")
+	if want := []FontFeature{{Tag: " ~ ~", On: true}, {Tag: "a,b1", On: false}}; !slices.Equal(s.FontFeatureSettings, want) {
+		t.Errorf("font-feature-settings range ends = %v, want %v", s.FontFeatureSettings, want)
 	}
-	apply(`"frac" bogus`) // an unparseable value defaults to on, same as omitted
-	if want := []FontFeature{{Tag: "frac", On: true}}; !slices.Equal(s.FontFeatureSettings, want) {
-		t.Errorf(`font-feature-settings:"frac" bogus = %v, want %v (malformed value defaults to on)`, s.FontFeatureSettings, want)
-	}
-	apply("normal")
-	if s.FontFeatureSettings != nil {
-		t.Errorf("font-feature-settings:normal = %v, want nil", s.FontFeatureSettings)
+	for _, reset := range []string{"normal", "NORMAL", "initial"} {
+		s.FontFeatureSettings = valid
+		apply(reset)
+		if s.FontFeatureSettings != nil {
+			t.Errorf("font-feature-settings:%s = %v, want nil", reset, s.FontFeatureSettings)
+		}
 	}
 
 	// unset on an inherited property re-inherits the parent's value.
