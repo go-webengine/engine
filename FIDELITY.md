@@ -18,6 +18,14 @@ The committed PNGs under `testdata/renders/` back every claim here. Reproduce
 them with the commands at the bottom. The measured-vs-Chrome numbers live in
 [`bench/REPORT.md`](bench/REPORT.md).
 
+## 2026-12-24 — PDF: a large opaque image is stored as JPEG only when that is smaller than storing it without loss
+
+Every opaque image of 200×200 pixels or more used to be re-encoded as JPEG in the PDF output. That suits a photograph, but it made a screenshot, a diagram or a flat background both larger and blurred at its edges. The two encodings are now compared and the smaller one is written.
+
+- **Measured** on 320×240 test images, JPEG against lossless: flat colour 1796 and 428 bytes; a page of text 44980 and 2533 bytes; a noisy photograph 17910 and 191546 bytes, which stays JPEG.
+- **Limit**: the lossless size is estimated with a PNG encoding, which can be slightly larger than what the PDF would hold. When the two sizes are nearly equal, the image may stay JPEG.
+- **Unchanged**: images below 200×200 pixels and images with any transparency are always stored without loss.
+
 ## 2026-12-24 — a page that reloads itself through a ServiceWorker renders past its loading screen; Cache Storage; Canvas 2D `createImageData`/`putImageData`
 
 The go-wasmcontainers playground stayed on its "starting…" screen in `Engine.Render`. It uses the `coi-serviceworker` pattern: register a ServiceWorker, wait for it to control the page, reload, and start only once `crossOriginIsolated` is true. Several missing behaviours each stopped it at a different point.

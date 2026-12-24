@@ -20,8 +20,10 @@ package pdfcanvas
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/jpeg"
+	"image/png"
 
 	"github.com/go-opentype/opentype"
 	"github.com/go-pdfkit/pdfkit"
@@ -215,13 +217,12 @@ func (c *Canvas) Shade(s paint.Shading) {
 	})
 }
 
-// jpegPhotoPixels is the pixel count above which an opaque image is
-// re-encoded as JPEG (see jpegPhoto) instead of embedded through pdfkit's
-// default path. Below it (icons, small logos, UI glyphs rendered to a
-// bitmap) the lossless path stays: a small image is cheap either way, and
-// JPEG's block artifacts are visible on the sharp edges those tend to have.
-// 200x200 clears ordinary UI art while catching a slide's photographic
-// background or a full-bleed <img>.
+// jpegPhotoPixels is the pixel count from which an opaque image is a
+// candidate for JPEG (see jpegPhoto) instead of pdfkit's default path. Below
+// it (icons, small logos, UI glyphs rendered to a bitmap) the lossless path
+// stays: a small image is cheap either way, and JPEG's block artifacts are
+// visible on the sharp edges those tend to have. 200x200 clears ordinary UI
+// art while catching a slide's photographic background or a full-bleed <img>.
 const jpegPhotoPixels = 200 * 200
 
 // jpegQuality is the encoding quality jpegPhoto uses. 90 is visually
@@ -233,17 +234,15 @@ const jpegQuality = 90
 // document (pdfkit content-addresses them).
 //
 // A large opaque image is re-encoded as JPEG and embedded with /DCTDecode
-// (jpegPhoto), matching what a browser's print-to-PDF already does for a
-// photograph. Without this, every raster image — a CSS background-image, an
-// <img>, a Marp ![bg] background once it reaches this canvas; they all call
-// this same method — takes pdfkit's default path: raw decoded RGB samples
-// under /FlateDecode, which recovers only zlib's ~2-3x on photographic
-// noise, where the source's own JPEG compression typically got 10-20x. The
-// decoded image (go-gfx/gfx's raster.Image, converted to an NRGBA by the
-// time it is drawn) carries no record of its original encoding, so the
-// source bytes cannot be reused; re-encoding is the available fix. An image
-// with any transparency keeps the default, lossless path: pdfkit's
-// DrawJPEG has no soft mask, so the alpha would be lost.
+// (jpegPhoto) when that is smaller than its lossless encoding, as it is for a
+// photograph. The decoded image (go-gfx/gfx's raster.Image, converted to an
+// NRGBA by the time it is drawn) carries no record of its original encoding,
+// so the source bytes cannot be reused; re-encoding is the available fix. A
+// screenshot, a diagram or a flat background is smaller without loss, and
+// takes pdfkit's default path like every small image: RGB samples under
+// /FlateDecode, with a PNG row predictor where that helps. So does an image
+// with any transparency: pdfkit's DrawJPEG has no soft mask, so the alpha
+// would be lost.
 func (c *Canvas) Image(img image.Image, dst paint.Rect) {
 	if img == nil || dst.W <= 0 || dst.H <= 0 || img.Bounds().Empty() {
 		return
@@ -251,7 +250,7 @@ func (c *Canvas) Image(img image.Image, dst paint.Rect) {
 	c.begin()
 	r := pdfkit.Rect{X: c.x(dst.X), Y: c.y(dst.Y + dst.H), Width: dst.W * c.s, Height: dst.H * c.s}
 	if b := img.Bounds(); b.Dx()*b.Dy() >= jpegPhotoPixels {
-		if data, ok := jpegPhoto(img); ok {
+		if data, ok := jpegPhoto(img); ok && !losslessFits(img, len(data)) {
 			if err := c.p.DrawJPEG(data, r); err == nil {
 				return
 			}
@@ -269,11 +268,47 @@ func jpegPhoto(img image.Image) (data []byte, ok bool) {
 	if !isOpaque(img) {
 		return nil, false
 	}
+	// image/jpeg reads *image.RGBA from its bytes but *image.NRGBA through At,
+	// one allocation a pixel. Opaque, the two hold the same bytes.
+	if n, ok := img.(*image.NRGBA); ok {
+		img = &image.RGBA{Pix: n.Pix, Stride: n.Stride, Rect: n.Rect}
+	}
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: jpegQuality}); err != nil {
 		return nil, false
 	}
 	return buf.Bytes(), true
+}
+
+// losslessFits reports whether img, opaque, encodes without loss in at most
+// limit bytes.
+//
+// It asks image/png, whose stream is the one pdfkit writes for such an image:
+// 8-bit RGB rows, each under the PNG filter of least absolute sum, deflated.
+// The PNG container adds some 60 bytes and 12 per 32 KiB, and pdfkit also
+// tries the samples unfiltered and keeps the shorter, so an image close to the
+// limit may be answered false; it then keeps the JPEG, which is what it had.
+// pdfkit itself cannot be asked: a document writes every image registered
+// with it, drawn or not.
+//
+// The encoder stops at the first write past limit. A photograph, whose
+// lossless form is many times its JPEG, so costs a fraction of an encoding.
+func losslessFits(img image.Image, limit int) bool {
+	return png.Encode(&capWriter{left: limit}, img) == nil
+}
+
+// errCapReached is capWriter's refusal.
+var errCapReached = errors.New("pdfcanvas: more bytes than the cap")
+
+// capWriter discards what it is given and fails once that exceeds left bytes.
+type capWriter struct{ left int }
+
+func (w *capWriter) Write(p []byte) (int, error) {
+	if len(p) > w.left {
+		return 0, errCapReached
+	}
+	w.left -= len(p)
+	return len(p), nil
 }
 
 // isOpaque reports whether every pixel of img is fully opaque. Standard

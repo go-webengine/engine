@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"math"
 	"testing"
@@ -125,14 +126,155 @@ func TestLargeOpaqueImageIsEmbeddedAsJPEG(t *testing.T) {
 	t.Logf("%dx%d opaque image: raw RGB %d bytes, FlateDecode(default) %d bytes, DCTDecode(fixed) %d bytes", img.Bounds().Dx(), img.Bounds().Dy(), rawRGB, oldLen, newLen)
 }
 
+// flatImage is a w×h opaque image of one colour.
+func flatImage(w, h int) *image.NRGBA {
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(img, img.Bounds(), image.NewUniform(color.NRGBA{R: 30, G: 90, B: 160, A: 255}), image.Point{}, draw.Src)
+	return img
+}
+
+// screenshot is a w×h opaque image shaped like a page of text: a coloured
+// header, then rows of sharp-edged dark marks of uneven widths on white.
+func screenshot(w, h int) *image.NRGBA {
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	fill := func(r image.Rectangle, c color.NRGBA) {
+		draw.Draw(img, r, image.NewUniform(c), image.Point{}, draw.Src)
+	}
+	fill(img.Bounds(), color.NRGBA{R: 255, G: 255, B: 255, A: 255})
+	fill(image.Rect(0, 0, w, 24), color.NRGBA{R: 30, G: 90, B: 160, A: 255})
+	for y := 36; y+8 < h; y += 14 {
+		for x, i := 10, 0; x+8 < w; i++ {
+			mark := 2 + (i*7+y)%5
+			fill(image.Rect(x, y, x+mark, y+8), color.NRGBA{R: 20, G: 20, B: 20, A: 255})
+			x += mark + 2
+		}
+	}
+	return img
+}
+
+// TestLargeGraphicIsEmbeddedWithoutLossWhenSmaller: above jpegPhotoPixels an
+// opaque image is JPEG only if that makes it smaller. A flat colour and a
+// page of text do not: they must be stored without loss, in fewer bytes than
+// the JPEG they used to become.
+func TestLargeGraphicIsEmbeddedWithoutLossWhenSmaller(t *testing.T) {
+	for name, img := range map[string]image.Image{
+		"flat colour":  flatImage(320, 240),
+		"page of text": screenshot(320, 240),
+	} {
+		t.Run(name, func(t *testing.T) {
+			asJPEG, ok := jpegPhoto(img)
+			if !ok {
+				t.Fatal("jpegPhoto refused an opaque image")
+			}
+			doc := pdfkit.New(pdfkit.Options{})
+			pg := doc.AddPage(pdfkit.NewPageSize(100, 100))
+			New(pg, 1, nil).Image(img, imgRect())
+			filter, length := soleImageFilterAndLen(t, doc, pg)
+			if filter != "FlateDecode" {
+				t.Errorf("Filter = %q, want FlateDecode", filter)
+			}
+			if length >= int64(len(asJPEG)) {
+				t.Errorf("stored in %d bytes, want fewer than the %d of its JPEG", length, len(asJPEG))
+			}
+			t.Logf("stored in %d bytes; its JPEG takes %d", length, len(asJPEG))
+		})
+	}
+}
+
+// TestLosslessFitsStopsAtTheLimit: the answer turns exactly at the encoded
+// size, so an equal size keeps the image lossless.
+func TestLosslessFitsStopsAtTheLimit(t *testing.T) {
+	img := screenshot(320, 240)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	if !losslessFits(img, buf.Len()) {
+		t.Errorf("losslessFits = false at the encoded size, %d", buf.Len())
+	}
+	if losslessFits(img, buf.Len()-1) {
+		t.Errorf("losslessFits = true one byte under the encoded size, %d", buf.Len())
+	}
+}
+
+// opaqueView is an image image/jpeg and isOpaque can only read through At.
+type opaqueView struct{ image.Image }
+
+// TestJpegPhotoReadsNRGBAWithoutAllocatingPerPixel: an NRGBA, here a sub-image
+// whose rows are not contiguous, gives the bytes its pixels give through At,
+// for a number of allocations that does not follow its size.
+func TestJpegPhotoReadsNRGBAWithoutAllocatingPerPixel(t *testing.T) {
+	img := plasmaPhoto(320, 240).SubImage(image.Rect(13, 7, 301, 203))
+	got, ok := jpegPhoto(img)
+	if !ok {
+		t.Fatal("jpegPhoto refused an opaque image")
+	}
+	want, ok := jpegPhoto(opaqueView{img})
+	if !ok {
+		t.Fatal("jpegPhoto refused the same image read through At")
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("%d bytes differ from the %d encoded through At", len(got), len(want))
+	}
+	if n := testing.AllocsPerRun(5, func() { jpegPhoto(img) }); n > 100 {
+		t.Errorf("%.0f allocations for %d pixels, want at most 100", n, 288*196)
+	}
+}
+
+// BenchmarkImage measures one Canvas.Image of a 1280×720 bitmap, a slide's
+// background, for an image that ends as JPEG and one that does not.
+func BenchmarkImage(b *testing.B) {
+	for _, c := range []struct {
+		name string
+		img  image.Image
+	}{
+		{"photo", plasmaPhoto(1280, 720)},
+		{"screenshot", screenshot(1280, 720)},
+	} {
+		b.Run(c.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				doc := pdfkit.New(pdfkit.Options{})
+				New(doc.AddPage(pdfkit.NewPageSize(100, 100)), 1, nil).Image(c.img, imgRect())
+			}
+		})
+	}
+}
+
+// BenchmarkPhotoSteps sets losslessFits, on the photograph it answers no for,
+// against the JPEG encoding it follows and against a full lossless encoding.
+func BenchmarkPhotoSteps(b *testing.B) {
+	img := plasmaPhoto(1280, 720)
+	data, ok := jpegPhoto(img)
+	if !ok {
+		b.Fatal("jpegPhoto refused an opaque image")
+	}
+	b.Run("jpegPhoto", func(b *testing.B) {
+		for b.Loop() {
+			jpegPhoto(img)
+		}
+	})
+	b.Run("losslessFits", func(b *testing.B) {
+		for b.Loop() {
+			if losslessFits(img, len(data)) {
+				b.Fatal("the photograph is smaller without loss: it measures nothing")
+			}
+		}
+	})
+	b.Run("losslessUncapped", func(b *testing.B) {
+		for b.Loop() {
+			losslessFits(img, math.MaxInt)
+		}
+	})
+}
+
 // TestTransparentLargeImageStaysLossless: DrawJPEG has no soft mask, so an
 // image with any transparency must keep the default, lossless path even
 // above jpegPhotoPixels.
 func TestTransparentLargeImageStaysLossless(t *testing.T) {
 	src := plasmaPhoto(320, 240)
 	img := image.NewNRGBA(src.Bounds())
-	draw := img.Pix
-	copy(draw, src.Pix)
+	copy(img.Pix, src.Pix)
 	// One transparent pixel is enough to fail isOpaque.
 	img.SetNRGBA(0, 0, color.NRGBA{A: 0})
 
