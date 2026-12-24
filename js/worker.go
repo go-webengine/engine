@@ -50,6 +50,7 @@ type jsWorker struct {
 	ready  chan struct{} // closed once the top-level script has finished
 	done   chan struct{} // closed when w.run actually RETURNS, see stopWorkers
 	stop   sync.Once
+	cancel context.CancelFunc // cancels wb.opt.Ctx, see kill
 
 	mainMu    sync.Mutex
 	mainInbox []clonedValue // worker->main messages, delivered by drainWorkerInboxes
@@ -66,10 +67,13 @@ func (w *jsWorker) close() {
 
 // kill is close, and stops the running script too. A bare interrupt would not
 // do: the worker clears it before its next callback (resetInterrupt), so one
-// arriving between two callbacks would be lost. It sees killed instead.
+// arriving between two callbacks would be lost. It sees killed instead. An
+// interrupt does not reach a network request or a WebAssembly call either:
+// cancelling their context does, and that of the Workers w started.
 func (w *jsWorker) kill() {
 	w.wb.killed.Store(true)
 	w.close()
+	w.cancel()
 	w.wb.interrupt("worker stopped")
 }
 
@@ -512,11 +516,14 @@ func (b *binder) newWorker(call goja.ConstructorCall) *goja.Object {
 	if abs, ok := resolveURL(b.opt.PageURL, scriptArg); ok {
 		workerOpt.PageURL = abs
 	}
+	var cancel context.CancelFunc
+	workerOpt.Ctx, cancel = context.WithCancel(b.opt.Ctx)
 	root := b.rootBinder
 	if root == nil {
 		root = b
 	}
 	w := &jsWorker{
+		cancel:      cancel,
 		wb:          newWorkerBinder(workerOpt, b.deadman, root),
 		wrapperNode: wrapperNode,
 		inbox:       make(chan workerTask, workerInboxCap),
@@ -690,5 +697,6 @@ func (b *binder) stopWorkers(deadman time.Time) {
 		w.wb.forgetSharedBuffers()
 		w.wb.forgetWasmMemories()
 		w.wb.closeGPUDevices()
+		w.cancel()
 	}
 }

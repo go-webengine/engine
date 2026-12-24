@@ -6,6 +6,7 @@ package js
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -240,7 +241,12 @@ const loopingWorker = `for (var i = 0; i < 3; i++) setTimeout(function() { while
 // lateWorker clicks on workerPage after its budget and returns the Worker.
 func lateWorker(t *testing.T, script string, timeout time.Duration) (*Session, *jsWorker) {
 	t.Helper()
-	srv := swServerWithPaths(t, map[string]string{"/w.js": script})
+	return lateWorkerFrom(t, swServerWithPaths(t, map[string]string{"/w.js": script}), timeout)
+}
+
+// lateWorkerFrom is lateWorker with /w.js served by srv.
+func lateWorkerFrom(t *testing.T, srv *httptest.Server, timeout time.Duration) (*Session, *jsWorker) {
+	t.Helper()
 	sess, root, logs := budgetSession(t, workerPage,
 		Options{PageURL: srv.URL + "/", Client: http.DefaultClient, Timeout: timeout})
 	spend(sess)
@@ -313,22 +319,72 @@ func TestLateNestedWorkerClose(t *testing.T) {
 	stopped(t, nested)
 }
 
-// TestCloseWhileNestedWorkerStarts: a Worker waiting for its own Worker to start
-// has returned when Close goes on to free what both own.
-func TestCloseWhileNestedWorkerStarts(t *testing.T) {
-	sess, w := lateWorker(t, `if (self.location.search) { while (true) {} }
-		setTimeout(function() { new Worker('/w.js?nested'); }, 0);`, time.Minute)
-	time.Sleep(10 * workerTickInterval) // into the nested Worker's script
-	within(t, "Close", sess.Close)
-	select {
-	case <-w.done:
-	default:
-		t.Fatal("Close went on while the Worker still ran")
+// TestStopWhileNestedWorkerStarts: a Worker waiting for its own Worker to
+// download or to start stops at once, and so does the nested one. After Close,
+// both have returned before what they own is freed.
+func TestStopWhileNestedWorkerStarts(t *testing.T) {
+	for _, download := range []bool{true, false} {
+		for _, how := range []string{"Close", "terminate"} {
+			name := how + "/script"
+			if download {
+				name = how + "/download"
+			}
+			t.Run(name, func(t *testing.T) {
+				asked := make(chan struct{})
+				srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+					if r.URL.RawQuery == "" {
+						rw.Write([]byte(`setTimeout(function() { new Worker('/w.js?nested'); }, 0);`))
+						return
+					}
+					close(asked)
+					if download {
+						select {
+						case <-r.Context().Done():
+						case <-time.After(10 * time.Second):
+						}
+						return
+					}
+					rw.Write([]byte(`while (true) {}`))
+				}))
+				t.Cleanup(srv.Close)
+				sess, w := lateWorkerFrom(t, srv, time.Minute)
+				select {
+				case <-asked:
+				case <-time.After(5 * time.Second):
+					t.Fatal("the nested Worker's script was never asked for")
+				}
+				time.Sleep(5 * workerTickInterval) // into it, if it is served
+				if how == "Close" {
+					within(t, "Close", sess.Close)
+					select {
+					case <-w.done:
+					default:
+						t.Fatal("Close went on while the Worker still ran")
+					}
+				} else if _, err := sess.Eval(`w.terminate()`); err != nil {
+					t.Fatal(err)
+				}
+				stopped(t, w)
+				for _, nested := range w.wb.workers {
+					stopped(t, nested)
+				}
+			})
+		}
 	}
+}
+
+// TestTerminateStopsNestedWorkers: terminating a Worker stops those it started.
+func TestTerminateStopsNestedWorkers(t *testing.T) {
+	sess, w := lateWorker(t, `if (self.location.search) { `+loopingWorker+` } else { new Worker('/w.js?nested'); }`, time.Minute)
 	if n := len(w.wb.workers); n != 1 {
 		t.Fatalf("%d nested Workers, want 1", n)
 	}
-	stopped(t, w.wb.workers[0])
+	nested := w.wb.workers[0]
+	if _, err := sess.Eval(`w.terminate()`); err != nil {
+		t.Fatal(err)
+	}
+	stopped(t, w)
+	stopped(t, nested)
 }
 
 // TestWorkerStopsOnCancel: a cancelled context stops a Worker's script, and the
