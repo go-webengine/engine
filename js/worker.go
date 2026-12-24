@@ -4,6 +4,7 @@
 package js
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"sync"
@@ -373,6 +374,7 @@ func (w *jsWorker) run(src, name string) {
 	// A worker's deadman never moves, unlike a session's: one timer will do.
 	watchdog := time.AfterFunc(time.Until(w.wb.deadman), w.wb.interruptIfOver)
 	defer watchdog.Stop()
+	defer context.AfterFunc(w.wb.opt.Ctx, w.wb.interruptIfOver)()
 	// Deliberately does NOT drain w.wb's timers here, before close(w.ready):
 	// the constructor (newWorker) blocks on w.ready and only then returns
 	// the Worker object, so the calling script's very next line is almost
@@ -408,7 +410,7 @@ func (w *jsWorker) run(src, name string) {
 		case task := <-w.inbox:
 			w.deliver(task)
 		case <-ticker.C:
-			if w.wb.expired() {
+			if w.wb.interruptReason() != "" {
 				return
 			}
 			w.wb.drainTimers(&w.res)
@@ -637,9 +639,8 @@ const workerStopGrace = 250 * time.Millisecond
 // goroutine, GPU device and SharedArrayBuffer registry entries past the
 // session's lifetime.
 //
-// Waits for w.run to actually RETURN (bounded by the SAME deadman every
-// worker is already bound by) before touching anything w.wb owns — a real,
-// previously-shipped bug, not a hypothetical: closing w.stopCh is only a
+// Waits for w.run to actually RETURN, until deadman at most, before touching
+// anything w.wb owns — a real, previously-shipped bug, not a hypothetical: closing w.stopCh is only a
 // SIGNAL, observed at the top of w.run's own select loop between units of
 // work; a worker whose top-level script is still inside a long synchronous
 // call (a real-hardware GPU dispatch's own blocking wait, in particular) is
@@ -654,12 +655,15 @@ const workerStopGrace = 250 * time.Millisecond
 // dispatches ran long enough to reliably land inside this window; an
 // earlier go-macos/metal fix (AutoreleasePool wrapping) addressed a real
 // but DIFFERENT gap and did not touch this one.
-func (b *binder) stopWorkers() {
+//
+// deadman is the closing session's, for nested workers too: their own may be a
+// late event's, which the session does not wait for.
+func (b *binder) stopWorkers(deadman time.Time) {
 	for _, w := range b.workers {
 		w.close()
 		select {
 		case <-w.done:
-		case <-time.After(time.Until(b.deadman)):
+		case <-time.After(time.Until(deadman)):
 			// Past the render's own deadline with the worker still not
 			// having returned: stop its script. That ends an endless JS
 			// loop; a worker stuck in a native call does not notice, and
@@ -672,7 +676,7 @@ func (b *binder) stopWorkers() {
 			case <-time.After(workerStopGrace):
 			}
 		}
-		w.wb.stopWorkers()
+		w.wb.stopWorkers(deadman)
 		w.wb.forgetSharedBuffers()
 		w.wb.forgetWasmMemories()
 		w.wb.closeGPUDevices()

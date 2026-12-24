@@ -295,6 +295,56 @@ func TestWorkerStopsAtBudget(t *testing.T) {
 	stopped(t, w)
 }
 
+// TestLateNestedWorkerClose: closing the session does not wait for the budget
+// of a Worker that a late event's Worker started.
+func TestLateNestedWorkerClose(t *testing.T) {
+	sess, w := lateWorker(t, `if (self.location.search) { `+loopingWorker+` } else { new Worker('/w.js?nested'); }`, time.Minute)
+	if n := len(w.wb.workers); n != 1 {
+		t.Fatalf("%d nested Workers, want 1", n)
+	}
+	nested := w.wb.workers[0]
+	time.Sleep(5 * workerTickInterval) // into the first endless timer
+	select {
+	case <-nested.done:
+		t.Fatal("the nested Worker ended by itself")
+	default:
+	}
+	within(t, "Close", sess.Close)
+	stopped(t, nested)
+}
+
+// TestWorkerStopsOnCancel: a cancelled context stops a Worker's script, and the
+// page's that waits for it to start, without waiting for the budget.
+func TestWorkerStopsOnCancel(t *testing.T) {
+	for _, tc := range []struct {
+		name, script string
+		blocks       bool // the page, until the script ends
+	}{
+		{"starting", `while (true) {}`, true},
+		{"timers", loopingWorker, false},
+		{"Atomics.wait", `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := swServerWithPaths(t, map[string]string{"/w.js": tc.script})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			time.AfterFunc(300*time.Millisecond, cancel)
+			var sess *Session
+			within(t, "the page's script", func() {
+				sess, _, _ = budgetSession(t, `<html><body><script>new Worker('/w.js');</script></body></html>`,
+					Options{PageURL: srv.URL + "/", Client: http.DefaultClient, Timeout: time.Minute, Ctx: ctx, CrossOriginIsolated: true})
+			})
+			if tc.blocks && ctx.Err() == nil {
+				t.Fatal("the Worker's script ended by itself")
+			}
+			if n := len(sess.b.workers); n != 1 {
+				t.Fatalf("%d Workers, want 1", n)
+			}
+			stopped(t, sess.b.workers[0])
+		})
+	}
+}
+
 // TestWorkerSelfClose: close() lets the running script finish, and drops the
 // timers it had queued.
 func TestWorkerSelfClose(t *testing.T) {

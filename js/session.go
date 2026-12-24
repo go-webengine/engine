@@ -366,7 +366,7 @@ func (s *Session) Close() {
 	if s.stop != nil {
 		s.stop()
 	}
-	s.b.stopWorkers()
+	s.b.stopWorkers(s.b.deadman)
 	s.b.forgetSharedBuffers()
 	s.b.forgetWasmMemories()
 	s.b.closeGPUDevices()
