@@ -253,10 +253,9 @@ type binder struct {
 	// if there was none — see withPendingBudget.
 	eventDeadman     time.Time
 	eventOutlivesCtx bool
-	// closing and killed are set on a Worker's binder, by jsWorker's close and
-	// kill, from any goroutine: closing, no further callback starts; killed,
-	// the running script is cut short as well.
-	closing, killed atomic.Bool
+	// closing is set on a Worker's binder, by jsWorker's close, from any
+	// goroutine: no further callback starts.
+	closing atomic.Bool
 	// timeOrigin is the real wall-clock instant this binder's own global
 	// was created (the main render's own Begin, or a Worker's own
 	// newWorkerBinder) — performance.now()'s own reference point (newPerformance,
@@ -598,7 +597,8 @@ func (b *binder) runScripts(res *Result) {
 	if b.coiReloadRequested {
 		b.startReload()
 	}
-	for {
+	// One pass, and one more for each replay startReload may grant.
+	for pass := 0; pass <= maxCOIReloadPasses; pass++ {
 		b.runNewScripts(res)
 		if !b.coiReloadRequested || !b.startReload() {
 			return
@@ -875,9 +875,6 @@ func (b *binder) resetInterrupt() {
 
 // interruptReason returns why no script may run any more, "" if one may.
 func (b *binder) interruptReason() string {
-	if b.killed.Load() {
-		return "worker stopped"
-	}
 	if !b.outlivesCtx && b.opt.Ctx.Err() != nil {
 		return "context cancelled"
 	}

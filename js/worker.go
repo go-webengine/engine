@@ -65,13 +65,12 @@ func (w *jsWorker) close() {
 	w.stop.Do(func() { close(w.stopCh) })
 }
 
-// kill is close, and stops the running script too. A bare interrupt would not
-// do: the worker clears it before its next callback (resetInterrupt), so one
-// arriving between two callbacks would be lost. It sees killed instead. An
-// interrupt does not reach a network request or a WebAssembly call either:
-// cancelling their context does, and that of the Workers w started.
+// kill is close, and stops the running script too, by cancelling w's context. A
+// bare interrupt would not do: the worker clears it before its next callback
+// (resetInterrupt), so one arriving between two callbacks would be lost, while
+// interruptReason sees the context. Nor would it reach a network request, a
+// WebAssembly call or the Workers w started, which the context does.
 func (w *jsWorker) kill() {
-	w.wb.killed.Store(true)
 	w.close()
 	w.cancel()
 	w.wb.interrupt("worker stopped")
@@ -516,8 +515,14 @@ func (b *binder) newWorker(call goja.ConstructorCall) *goja.Object {
 	if abs, ok := resolveURL(b.opt.PageURL, scriptArg); ok {
 		workerOpt.PageURL = abs
 	}
+	// During an event that outlives b's context, that context is over already:
+	// the Worker needs one that kill can still cancel.
+	parent := b.opt.Ctx
+	if b.outlivesCtx {
+		parent = context.WithoutCancel(parent)
+	}
 	var cancel context.CancelFunc
-	workerOpt.Ctx, cancel = context.WithCancel(b.opt.Ctx)
+	workerOpt.Ctx, cancel = context.WithCancel(parent)
 	root := b.rootBinder
 	if root == nil {
 		root = b
@@ -531,7 +536,6 @@ func (b *binder) newWorker(call goja.ConstructorCall) *goja.Object {
 		ready:       make(chan struct{}),
 		done:        make(chan struct{}),
 	}
-	w.wb.outlivesCtx = b.outlivesCtx
 	w.installWorkerGlobals()
 	b.workers = append(b.workers, w)
 

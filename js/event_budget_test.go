@@ -5,8 +5,10 @@ package js
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -380,6 +382,51 @@ func TestTerminateStopsNestedWorkers(t *testing.T) {
 		t.Fatalf("%d nested Workers, want 1", n)
 	}
 	nested := w.wb.workers[0]
+	if _, err := sess.Eval(`w.terminate()`); err != nil {
+		t.Fatal(err)
+	}
+	stopped(t, w)
+	stopped(t, nested)
+}
+
+// roundTripFunc answers requests from memory, whatever their context says.
+type roundTripFunc func(*http.Request) *http.Response
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r), nil }
+
+// TestTerminateAfterCancel: an event that arrives once the session's context is
+// cancelled can still start Workers, if the client does not need the network,
+// and terminating one still stops it and those it started.
+func TestTerminateAfterCancel(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) *http.Response {
+		script := loopingWorker
+		if r.URL.RawQuery == "" {
+			script = `new Worker('/w.js?nested');` + loopingWorker
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Request: r,
+			Body: io.NopCloser(strings.NewReader(script))}
+	})}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sess, root, logs := budgetSession(t, workerPage, Options{Client: client, Timeout: time.Minute, Ctx: ctx})
+	cancel()
+	sess.Dispatch(dom.Find(root, "body"), "click", EventInit{Bubbles: true})
+	if n := len(sess.b.workers); n != 1 {
+		t.Fatalf("%d Workers, want 1; logs=%v", n, *logs)
+	}
+	w := sess.b.workers[0]
+	if n := len(w.wb.workers); n != 1 {
+		t.Fatalf("%d nested Workers, want 1; logs=%v", n, *logs)
+	}
+	nested := w.wb.workers[0]
+	time.Sleep(5 * workerTickInterval) // into the first endless timers
+	for _, running := range []*jsWorker{w, nested} {
+		select {
+		case <-running.done:
+			t.Fatal("a Worker ended by itself")
+		default:
+		}
+	}
 	if _, err := sess.Eval(`w.terminate()`); err != nil {
 		t.Fatal(err)
 	}
