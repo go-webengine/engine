@@ -449,7 +449,8 @@ func TestCanvasAttributeResizeClearsPixels(t *testing.T) {
 	}{
 		{"setAttribute swaps the sides", `c.setAttribute('width', '2'); c.setAttribute('height', '8');`, 2, 8},
 		{"setAttribute to the same value", `c.setAttribute('width', '8');`, 8, 2},
-		{"removeAttribute", `c.removeAttribute('height');`, 8, 150},
+		// 150 is the default height, so the size, and the buffer's, stay the same.
+		{"removeAttribute", `c.height = 150; ctx.fillRect(0, 0, 8, 2); c.removeAttribute('height');`, 8, 150},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root, _, res := runJS(t, canvasPage(`

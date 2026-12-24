@@ -1,7 +1,8 @@
 # Copyright (c) the go-webengine/engine authors.
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# Pure-Go CI: everything builds and tests with CGO_ENABLED=0 (no C toolchain).
+# Pure-Go CI: everything builds and tests with CGO_ENABLED=0 (no C toolchain),
+# except the `race` job, whose race detector needs cgo.
 # The `test` job builds, vets and tests natively and enforces a ratchet coverage
 # gate on the pure-logic packages (css/layout/paint/dom). The `cross-build` job
 # cross-compiles the whole module for all six of Go's 64-bit targets to keep the

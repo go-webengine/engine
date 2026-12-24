@@ -283,9 +283,10 @@ func (s *Session) Result() Result { return s.res }
 // and the value it passed, converted via goja's Export the same way Eval's
 // own return value is; a value whose getters throw or do not return within
 // Options.Timeout comes back as nil. The first call that finds the page done
-// converts the value; later ones return the same result. ok is always false
-// when EnableDoneSignal was never set, since the global was never installed
-// for a page to call.
+// converts the value; later ones return that same map or slice, not a copy, and
+// do not see what the page changed since. ok is always false when
+// EnableDoneSignal was never set, since the global was never installed for a
+// page to call.
 func (s *Session) Done() (value interface{}, ok bool) {
 	if !s.b.pageDone {
 		return nil, false
