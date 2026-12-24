@@ -1155,6 +1155,25 @@ PNGs, measured vs headless Chrome) is in [`FIDELITY.md`](FIDELITY.md) and
   complete**: still off by default (`Engine.EnableWebGPU`), no Rust toolchain
   or vendored binary blob anywhere in the path. See
   [`FIDELITY.md`](FIDELITY.md) for the full account.
+- **Pages that reload themselves through a ServiceWorker now get past their
+  loading screen** (2026-12-24): the `coi-serviceworker` pattern registers a
+  ServiceWorker, waits for `controllerchange`, then calls
+  `location.reload()` to come back cross-origin isolated. `clients.claim()`
+  now sets `navigator.serviceWorker.controller` and fires
+  `controllerchange`, and a reload that turns `crossOriginIsolated` on runs
+  the page's scripts once more (one replay at most, in the same document:
+  no second navigation takes place). Inside the ServiceWorker,
+  `self.location`, `self.URL` and `self.registration` exist.
+- **Cache Storage** (2026-12-24): `caches.open`/`has`/`keys`/`delete`/`match`
+  and `Cache.put`/`match`/`delete`, with `ignoreSearch` on both `match`
+  methods, shared by a page, its Workers and its ServiceWorker. It lives in
+  memory for one render only and holds at most 1000 entries, after which
+  `put` rejects with `QuotaExceededError`. `Cache.add`, `addAll` and `keys`
+  are not implemented.
+- **Canvas 2D `createImageData(width, height)` and `putImageData`**
+  (2026-12-24), including the dirty-rectangle form. One bitmap is limited to
+  67,108,864 pixels (8192×8192): `createImageData` throws a `RangeError`
+  above that, and a larger canvas draws nothing.
 
 **Honest limits (not overclaimed)**
 
@@ -1168,7 +1187,7 @@ PNGs, measured vs headless Chrome) is in [`FIDELITY.md`](FIDELITY.md) and
   Standard's own algorithm — confirmed needed by real WebGL
   feature-detection code on the same page. Deliberately NOT implemented,
   no confirmed trigger yet: `stroke()`/`strokeStyle`, gradients/patterns,
-  `drawImage`, `getImageData`/`putImageData`/`toDataURL`, `save`/`restore`,
+  `drawImage`, `getImageData`/`toDataURL`, `save`/`restore`,
   transforms (`translate`/`scale`/`rotate`), and text.
 - `<picture>`/`srcset`: a `<source>`'s `type` attribute (skip one whose
   declared MIME type can't be decoded) and width/density descriptors
