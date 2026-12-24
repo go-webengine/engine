@@ -360,6 +360,34 @@ func TestCacheMatchAndDeleteUndefinedRequest(t *testing.T) {
 	mustHave(t, logs, "matchResult=undefined", "deleteResult=false")
 }
 
+// TestCacheInvalidRequestIsNotTheEmptyURL: in a page that has no URL of its
+// own, the empty string stays an empty URL, a valid key. An argument that is no
+// request must neither find nor delete the entry stored under it.
+func TestCacheInvalidRequestIsNotTheEmptyURL(t *testing.T) {
+	root, err := dom.Parse(page(`
+		var c, show = function(what) {
+			return function(r) { console.log(what + '=' + (r && r.status || r)); };
+		};
+		caches.open('v1').then(function(opened) {
+			c = opened;
+			return c.put('', new Response('x'));
+		})
+			.then(function() { return caches.match(undefined); }).then(show('storage'))
+			.then(function() { return c.match(undefined); }).then(show('match'))
+			.then(function() { return c.delete(undefined); }).then(show('delete'))
+			.then(function() { return c.match(''); }).then(show('kept'));
+	`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logs []string
+	res := Run(root, Options{Timeout: 3 * time.Second, Log: func(s string) { logs = append(logs, s) }})
+	if res.ScriptsFailed != 0 {
+		t.Fatalf("script failed: %+v logs=%v", res, logs)
+	}
+	mustHave(t, logs, "storage=undefined", "match=undefined", "delete=false", "kept=200")
+}
+
 // TestCachesOpenLimitsNumberOfCaches: a new name is refused at the limit, an
 // existing one still opens.
 func TestCachesOpenLimitsNumberOfCaches(t *testing.T) {
