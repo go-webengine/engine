@@ -59,14 +59,32 @@ func TestParseDeclarationsDropsABadString(t *testing.T) {
 	for in, want := range map[string]int{
 		"font-feature-settings: \"lnum\n":             0,
 		"font-feature-settings: 'lnum' 1, \"onum\r\n": 0,
-		"--x: \"a\nb\"":                 0,
-		"content: \"a\n; color: red":    1,
-		"content: \"a\\\nb\"":           1,
-		"font-family: Foo\\'s\n":        1,
-		"font-feature-settings: \"lnum": 1,
+		"--x: \"a\nb\"":              0,
+		"content: \"a\n; color: red": 1,
+		"content: \"a\r; color: red": 1,
+		"content: \"a\f; color: red": 1,
+		// An apostrophe in a comment opens no string.
+		"background: url(x.png) /* it's\n */; color: red": 2,
+		"--x: 5px /* don't\n */":                          1,
+		"--x: 5px /* don't\n":                             1,
+		"--x: /* it's */ \"a\n":                           0,
+		"content: \"a\\\nb\"":                             1,
+		"font-family: Foo\\'s\n":                          1,
+		"font-feature-settings: \"lnum":                   1,
 	} {
 		if got := ParseDeclarations(in); len(got) != want {
 			t.Errorf("ParseDeclarations(%q) = %v, want %d declarations", in, got, want)
+		}
+	}
+}
+
+// Every CSS newline ends an unclosed string, so the block still closes at its
+// own brace and the next rule survives.
+func TestMatchBraceEndsAStringAtEveryNewline(t *testing.T) {
+	for _, nl := range []string{"\n", "\r", "\f"} {
+		in := "{content: \"a" + nl + "} b{}"
+		if got, ok := matchBrace(in, 0); !ok || got != 13 {
+			t.Errorf("matchBrace(%q) = %d, %v, want 13, true", in, got, ok)
 		}
 	}
 }

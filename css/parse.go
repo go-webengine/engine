@@ -409,7 +409,7 @@ func matchBrace(s string, open int) (int, bool) {
 			continue
 		}
 		if quote != 0 {
-			if c == quote || c == '\n' {
+			if c == quote || isCSSNewline(c) {
 				quote = 0
 			}
 			continue
@@ -517,7 +517,7 @@ func splitDeclChunks(body string) []string {
 		case c == '\\':
 			i++ // an escaped quote or ';' neither ends a string nor a declaration
 		case quote != 0:
-			if c == quote || c == '\n' {
+			if c == quote || isCSSNewline(c) {
 				quote = 0 // a newline ends a (bad) string, CSS Syntax 3 §4.3.5
 			}
 		case c == '"' || c == '\'':
