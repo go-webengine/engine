@@ -197,27 +197,48 @@ func TestLosslessFitsStopsAtTheLimit(t *testing.T) {
 	}
 }
 
-// opaqueView is an image image/jpeg and isOpaque can only read through At.
-type opaqueView struct{ image.Image }
+// throughAt is an image that can only be read through At.
+type throughAt struct{ image.Image }
 
-// TestJpegPhotoReadsNRGBAWithoutAllocatingPerPixel: an NRGBA, here a sub-image
-// whose rows are not contiguous, gives the bytes its pixels give through At,
-// for a number of allocations that does not follow its size.
-func TestJpegPhotoReadsNRGBAWithoutAllocatingPerPixel(t *testing.T) {
-	img := plasmaPhoto(320, 240).SubImage(image.Rect(13, 7, 301, 203))
-	got, ok := jpegPhoto(img)
-	if !ok {
-		t.Fatal("jpegPhoto refused an opaque image")
+// TestOpaqueNRGBAIsDrawnFromItsBytes: an opaque NRGBA, here a sub-image whose
+// rows are not contiguous, is written exactly as its pixels read through At
+// are, for a number of allocations that does not follow its size.
+func TestOpaqueNRGBAIsDrawnFromItsBytes(t *testing.T) {
+	write := func(img image.Image) []byte {
+		doc := pdfkit.New(pdfkit.Options{})
+		New(doc.AddPage(pdfkit.NewPageSize(100, 100)), 1, nil).Image(img, imgRect())
+		var buf bytes.Buffer
+		if err := doc.Write(&buf); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
 	}
-	want, ok := jpegPhoto(opaqueView{img})
-	if !ok {
-		t.Fatal("jpegPhoto refused the same image read through At")
+	for name, whole := range map[string]*image.NRGBA{
+		"stored as JPEG":      plasmaPhoto(320, 240),
+		"stored without loss": screenshot(320, 240),
+	} {
+		t.Run(name, func(t *testing.T) {
+			img := whole.SubImage(image.Rect(13, 7, 301, 233))
+			if !bytes.Equal(write(img), write(throughAt{img})) {
+				t.Error("the document differs from the one read through At")
+			}
+			if n := testing.AllocsPerRun(5, func() { write(img) }); n > 2000 {
+				t.Errorf("%.0f allocations for %d pixels, want at most 2000", n, img.Bounds().Dx()*img.Bounds().Dy())
+			}
+		})
 	}
-	if !bytes.Equal(got, want) {
-		t.Errorf("%d bytes differ from the %d encoded through At", len(got), len(want))
+}
+
+// TestAsRGBALeavesTransparencyAlone: an RGBA is premultiplied and an NRGBA is
+// not, so one translucent pixel is enough to keep the image as it is.
+func TestAsRGBALeavesTransparencyAlone(t *testing.T) {
+	img := flatImage(4, 4)
+	if _, ok := asRGBA(img).(*image.RGBA); !ok {
+		t.Errorf("asRGBA of an opaque NRGBA is a %T, want an *image.RGBA", asRGBA(img))
 	}
-	if n := testing.AllocsPerRun(5, func() { jpegPhoto(img) }); n > 100 {
-		t.Errorf("%.0f allocations for %d pixels, want at most 100", n, 288*196)
+	img.SetNRGBA(3, 3, color.NRGBA{R: 200, A: 128})
+	if got := asRGBA(img); got != image.Image(img) {
+		t.Errorf("asRGBA of a translucent NRGBA is a %T, want the image itself", got)
 	}
 }
 
@@ -244,7 +265,7 @@ func BenchmarkImage(b *testing.B) {
 // BenchmarkPhotoSteps sets losslessFits, on the photograph it answers no for,
 // against the JPEG encoding it follows and against a full lossless encoding.
 func BenchmarkPhotoSteps(b *testing.B) {
-	img := plasmaPhoto(1280, 720)
+	img := asRGBA(plasmaPhoto(1280, 720))
 	data, ok := jpegPhoto(img)
 	if !ok {
 		b.Fatal("jpegPhoto refused an opaque image")

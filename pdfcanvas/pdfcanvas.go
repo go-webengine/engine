@@ -249,6 +249,7 @@ func (c *Canvas) Image(img image.Image, dst paint.Rect) {
 	}
 	c.begin()
 	r := pdfkit.Rect{X: c.x(dst.X), Y: c.y(dst.Y + dst.H), Width: dst.W * c.s, Height: dst.H * c.s}
+	img = asRGBA(img)
 	if b := img.Bounds(); b.Dx()*b.Dy() >= jpegPhotoPixels {
 		if data, ok := jpegPhoto(img); ok && !losslessFits(img, len(data)) {
 			if err := c.p.DrawJPEG(data, r); err == nil {
@@ -262,16 +263,22 @@ func (c *Canvas) Image(img image.Image, dst paint.Rect) {
 	c.p.DrawImage(img, r)
 }
 
+// asRGBA returns an opaque *image.NRGBA as an *image.RGBA over the same
+// pixels, and any other image as it is. image/jpeg and pdfkit read an RGBA
+// from its bytes but an NRGBA through At, one allocation a pixel. The two
+// types hold the same bytes only when opaque: RGBA is premultiplied.
+func asRGBA(img image.Image) image.Image {
+	if n, ok := img.(*image.NRGBA); ok && n.Opaque() {
+		return &image.RGBA{Pix: n.Pix, Stride: n.Stride, Rect: n.Rect}
+	}
+	return img
+}
+
 // jpegPhoto re-encodes img as a JPEG at jpegQuality if it is fully opaque,
 // reporting ok=false (nothing encoded) when it has any transparency.
 func jpegPhoto(img image.Image) (data []byte, ok bool) {
 	if !isOpaque(img) {
 		return nil, false
-	}
-	// image/jpeg reads *image.RGBA from its bytes but *image.NRGBA through At,
-	// one allocation a pixel. Opaque, the two hold the same bytes.
-	if n, ok := img.(*image.NRGBA); ok {
-		img = &image.RGBA{Pix: n.Pix, Stride: n.Stride, Rect: n.Rect}
 	}
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: jpegQuality}); err != nil {
