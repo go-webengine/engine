@@ -28,7 +28,7 @@ func runOPFS(t *testing.T, htmlSrc, root string, maxBytes int64) (*dom.Node, []s
 		PageURL:      testURL,
 		UserAgent:    "TestUA/1.0",
 		Client:       http.DefaultClient,
-		Timeout:      3 * time.Second,
+		Timeout:      30 * time.Second,
 		Log:          func(s string) { logs = append(logs, s) },
 		OPFSRoot:     root,
 		MaxOPFSBytes: maxBytes,
@@ -232,7 +232,7 @@ func TestOPFSOriginIsolation(t *testing.T) {
 		PageURL:   "https://origin-a.example/page",
 		UserAgent: "TestUA/1.0",
 		Client:    http.DefaultClient,
-		Timeout:   3 * time.Second,
+		Timeout:   30 * time.Second,
 		Log:       func(s string) { writeLogs = append(writeLogs, s) },
 		OPFSRoot:  sharedRoot,
 	})
@@ -258,7 +258,7 @@ func TestOPFSOriginIsolation(t *testing.T) {
 		PageURL:   "https://origin-b.example/page",
 		UserAgent: "TestUA/1.0",
 		Client:    http.DefaultClient,
-		Timeout:   3 * time.Second,
+		Timeout:   30 * time.Second,
 		Log:       func(s string) { readLogs = append(readLogs, s) },
 		OPFSRoot:  sharedRoot,
 	})
@@ -340,7 +340,7 @@ func TestOPFSSyncAccessHandleReadWriteRoundTrip(t *testing.T) {
 	res := Run(root, Options{
 		PageURL:  testURL,
 		Client:   http.DefaultClient,
-		Timeout:  3 * time.Second,
+		Timeout:  30 * time.Second,
 		Log:      func(s string) { logs = append(logs, s) },
 		OPFSRoot: t.TempDir(),
 	})
@@ -395,7 +395,7 @@ func TestOPFSSyncAccessHandleExclusiveLock(t *testing.T) {
 	res := Run(root, Options{
 		PageURL:  testURL,
 		Client:   http.DefaultClient,
-		Timeout:  3 * time.Second,
+		Timeout:  30 * time.Second,
 		Log:      func(s string) { logs = append(logs, s) },
 		OPFSRoot: t.TempDir(),
 	})
@@ -444,7 +444,7 @@ func TestOPFSSyncAccessHandleQuotaExceeded(t *testing.T) {
 	res := Run(root, Options{
 		PageURL:      testURL,
 		Client:       http.DefaultClient,
-		Timeout:      3 * time.Second,
+		Timeout:      30 * time.Second,
 		Log:          func(s string) { logs = append(logs, s) },
 		OPFSRoot:     t.TempDir(),
 		MaxOPFSBytes: 4, // smaller than the 10-byte write

@@ -1044,7 +1044,9 @@ func TestWorkerWasmInstanceofAndPerformanceNow(t *testing.T) {
 	}
 	var logs []string
 	body := dom.Find(root, "body")
-	res := settleUntil(t, root, Options{PageURL: testURL, UserAgent: "TestUA/1.0", Client: http.DefaultClient, Timeout: 3 * time.Second, Log: func(s string) { logs = append(logs, s) }}, 2*time.Second, func() bool {
+	// The two million iterations take over two seconds under -race on a busy
+	// machine, and the budget is not what this test is about.
+	res := settleUntil(t, root, Options{PageURL: testURL, UserAgent: "TestUA/1.0", Client: http.DefaultClient, Timeout: 60 * time.Second, Log: func(s string) { logs = append(logs, s) }}, 50*time.Second, func() bool {
 		got, _ := body.Attribute("data-reply")
 		return got != ""
 	})
