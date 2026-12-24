@@ -351,7 +351,7 @@ func BenchmarkImage(b *testing.B) {
 }
 
 // BenchmarkPhotoSteps sets losslessFits, on the photograph it answers no for,
-// against the JPEG encoding it follows and against a full lossless encoding.
+// against the JPEG encoding it follows.
 func BenchmarkPhotoSteps(b *testing.B) {
 	img := asRGBA(plasmaPhoto(1280, 720))
 	data, ok := jpegPhoto(img)
@@ -368,11 +368,6 @@ func BenchmarkPhotoSteps(b *testing.B) {
 			if losslessFits(img, len(data)) {
 				b.Fatal("the photograph is smaller without loss: it measures nothing")
 			}
-		}
-	})
-	b.Run("losslessUncapped", func(b *testing.B) {
-		for b.Loop() {
-			losslessFits(img, math.MaxInt)
 		}
 	})
 }
