@@ -479,6 +479,24 @@ func TestWorkerSelfClose(t *testing.T) {
 	}
 }
 
+// TestSelfCloseStopsNestedWorkers: a Worker that closes itself stops those it
+// started, whether it closes in its first script or later.
+func TestSelfCloseStopsNestedWorkers(t *testing.T) {
+	for _, tc := range []struct{ name, stop string }{
+		{"script", `close();`},
+		{"timer", `setTimeout(close, 0);`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, w := lateWorker(t, `if (self.location.search) { `+loopingWorker+` } else { new Worker('/w.js?nested'); `+tc.stop+` }`, time.Minute)
+			stopped(t, w)
+			if n := len(w.wb.workers); n != 1 {
+				t.Fatalf("%d nested Workers, want 1", n)
+			}
+			stopped(t, w.wb.workers[0])
+		})
+	}
+}
+
 // TestCacheRequestURL: an entry's key ignores the fragment, and a string that
 // is no URL makes no entry.
 func TestCacheRequestURL(t *testing.T) {
