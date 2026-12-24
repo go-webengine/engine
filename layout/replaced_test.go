@@ -386,7 +386,64 @@ func TestReplacedTableCell(t *testing.T) {
 func TestAutoReplacedWidthOfAHeightInsideItsPadding(t *testing.T) {
 	st := &css.Style{BoxSizing: css.BorderBox, Height: css.Length{Px: 5}}
 	st.Padding.Top, st.Padding.Bottom = 10, 10
-	assertF(t, "width", autoReplacedWidth(st, 100, 50), 0)
+	assertF(t, "width", (&layouter{}).autoReplacedWidth(st, 100, 50), 0)
+}
+
+// TestReplacedPercentageHeight: a percentage of a definite height gives a
+// replaced element its height and, by its ratio, its width; a percentage of an
+// indefinite one is auto (CSS 2.1 §10.5).
+func TestReplacedPercentageHeight(t *testing.T) {
+	const parent = `width:400px;`
+	for _, c := range []struct {
+		name, parent, css string
+		boxW, boxH        float64
+		w, h              float64
+	}{
+		{"block", "height:200px", "display:block;height:50%", 200, 100, 200, 100},
+		{"float", "height:200px", "float:left;height:50%", 200, 100, 200, 100},
+		{"absolute", "position:relative;height:200px", "position:absolute;height:50%", 200, 100, 200, 100},
+		{"absolute in a padding box", "position:relative;height:180px;padding:10px 0", "position:absolute;height:50%", 200, 100, 200, 100},
+		{"flex row", "display:flex;height:200px", "height:50%", 200, 100, 200, 100},
+		{"flex column", "display:flex;flex-direction:column;align-items:flex-start;height:200px", "height:50%", 200, 100, 200, 100},
+		{"border-box", "height:200px", "display:block;height:50%;padding:10px;box-sizing:border-box", 180, 100, 160, 80},
+		{"explicit width", "height:200px", "display:block;width:30px;height:50%", 30, 100, 30, 100},
+		{"max-width", "height:200px", "display:block;height:50%;max-width:50px", 50, 100, 50, 100},
+		{"zero", "height:200px", "display:block;height:0%", 0, 0, 0, 0},
+		{"indefinite block", "", "display:block;height:50%", 100, 50, 100, 50},
+		{"indefinite float", "", "float:left;height:50%", 100, 50, 100, 50},
+		{"indefinite flex row", "display:flex;align-items:flex-start", "height:50%", 100, 50, 100, 50},
+		{"indefinite, CSS width", "", "display:block;width:200px;height:50%", 200, 100, 200, 100},
+	} {
+		for _, tag := range []string{"img", "canvas"} {
+			t.Run(c.name+"/"+tag, func(t *testing.T) {
+				box := layoutHTML(t, `<html><body style="margin:0"><div style="`+parent+c.parent+`"><`+tag+
+					` width="100" height="50" style="width:auto;`+c.css+`"></`+tag+`></div></body></html>`, 1024)
+				b, it := findBox(box, tag), findImageItem(box, tag)
+				if b == nil || it == nil {
+					t.Fatal("no box or no item")
+				}
+				assertF(t, "box width", b.W, c.boxW)
+				assertF(t, "box height", b.H, c.boxH)
+				assertF(t, "content width", it.Width, c.w)
+				assertF(t, "content height", it.LineHeight, c.h)
+			})
+		}
+	}
+}
+
+// TestReplacedContributionOfAPercentageHeight: a contribution is asked for
+// before the containing block of the element is known, so the height that is
+// definite at that time is not the one its percentage is of.
+func TestReplacedContributionOfAPercentageHeight(t *testing.T) {
+	root, err := dom.Parse(`<html><body><canvas width="100" height="50"></canvas></body></html>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &layouter{cbH: 800, cbHDefinite: true}
+	st := &css.Style{Width: css.Length{Auto: true}, MaxWidth: css.Length{Auto: true}, Height: css.Length{Px: 50, IsPercent: true}}
+	assertF(t, "percentage", l.replacedContribution(firstTag(root, "canvas"), st), 100)
+	st.Height = css.Length{Px: 100}
+	assertF(t, "px", l.replacedContribution(firstTag(root, "canvas"), st), 200)
 }
 
 // TestFloatedReplacedWiderThanItsContainer: a replaced float has its own width

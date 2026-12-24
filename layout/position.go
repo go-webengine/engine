@@ -263,18 +263,19 @@ func (l *layouter) placeAbsolute(n *dom.Node, st *css.Style, cb cbRect, item out
 	hExtra := bw.Left + bw.Right + st.Padding.Left + st.Padding.Right
 	hMargin := st.Margin.Left + st.Margin.Right
 
-	contentW := l.isolatedWidth(n, st, cb.w, l.absoluteContentWidth(n, st, cb, hExtra, hMargin))
-
 	// An absolutely positioned box's percentage height is relative to its
 	// containing block's padding box (CSS 2.1 §10.5), which is always
-	// definite here. With height auto and both top and bottom set, the
-	// constraint equation of §10.6.4 (rule 5) solves the height, and that
-	// height is definite too (CSS Sizing 3), so the box's own percentage-
-	// height children can resolve against it. A replaced element has a height
-	// of its own, which both insets do not change (§10.6.5).
-	_, _, replaced := l.replacedSize(n)
+	// definite here; a replaced element's auto width follows from it.
 	savedH, savedDef := l.cbH, l.cbHDefinite
 	l.cbH, l.cbHDefinite = cb.h, true
+	contentW := l.isolatedWidth(n, st, cb.w, l.absoluteContentWidth(n, st, cb, hExtra, hMargin))
+
+	// With height auto and both top and bottom set, the constraint equation of
+	// §10.6.4 (rule 5) solves the height, and that height is definite too (CSS
+	// Sizing 3), so the box's own percentage-height children can resolve against
+	// it. A replaced element has a height of its own, which both insets do not
+	// change (§10.6.5).
+	_, _, replaced := l.replacedSize(n)
 	lst := st
 	if st.Height.Auto && !st.Top.Auto && !st.Bottom.Auto && !replaced {
 		vExtra := bw.Top + bw.Bottom + st.Padding.Top + st.Padding.Bottom
