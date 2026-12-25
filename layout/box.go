@@ -71,6 +71,13 @@ type Box struct {
 	SuppressOwnBorder bool
 }
 
+// PaintsBelowContent reports whether a child box paints under its parent's own
+// marker and inline content rather than after them: an out-of-flow box with a
+// negative z-index, which layout files under its stacking context's box.
+func (b *Box) PaintsBelowContent() bool {
+	return b != nil && b.Position.OutOfFlow() && b.Style != nil && !b.Style.ZIndexAuto && b.Style.ZIndex < 0
+}
+
 // Marker is a laid-out outside list-item marker (an inside one is an inline
 // box at the start of the item's first line, laid out like any text).
 //

@@ -27,7 +27,8 @@ type posBox struct {
 //  2. every collected out-of-flow (absolute/fixed) box is laid out and placed
 //     against its containing block, then appended to root (so it paints after
 //     in-flow content — an approximate but stable stacking order), sorted by
-//     z-index.
+//     z-index. A negative z-index box is instead put first among the children
+//     of its stacking context's box (see Box.PaintsBelowContent).
 //
 // The initial containing block used for an ABSOLUTE box with no positioned
 // ancestor is the viewport: width viewportW, and — lacking a separate
@@ -76,8 +77,17 @@ func (l *layouter) positioned(root *Box, viewportW, viewportH, total float64) fl
 		}
 		return placed[i].order < placed[j].order
 	})
+	// A negative z-index box paints below the in-flow content of its stacking
+	// context (CSS 2.1 Appendix E, step 3), so it goes in front of that
+	// context box's children instead of on top of the whole page.
+	below := map[*Box][]*Box{}
 	for _, p := range placed {
-		root.Children = append(root.Children, p.box)
+		if p.z < 0 {
+			sc := l.stackingContextOf(p.box.Node, nb, root)
+			below[sc] = append(below[sc], p.box)
+		} else {
+			root.Children = append(root.Children, p.box)
+		}
 		// Absolutely-positioned content is part of the scrollable page; fixed
 		// content is anchored to the viewport and never grows the page.
 		if p.box.Position == css.PositionAbsolute {
@@ -86,7 +96,50 @@ func (l *layouter) positioned(root *Box, viewportW, viewportH, total float64) fl
 			}
 		}
 	}
+	for sc, boxes := range below {
+		sc.Children = append(boxes, sc.Children...)
+	}
 	return total
+}
+
+// stackingContextOf returns the box of n's nearest ancestor that establishes a
+// stacking context, or the root context's box when there is none.
+func (l *layouter) stackingContextOf(n *dom.Node, nb map[*dom.Node]*Box, root *Box) *Box {
+	for p := elementParentOf(n); p != nil; p = elementParentOf(p) {
+		if b := nb[p]; b != nil && createsStackingContext(l.sm[p]) {
+			return b
+		}
+	}
+	// When <html> has no background, <body>'s is the canvas background (CSS
+	// Backgrounds 3 §2.11.2) and lies under every z-index, so the root
+	// context's negative boxes go inside body's box, above it.
+	if root.Style != nil && root.Style.Background.A == 0 {
+		for _, ch := range root.Children {
+			if ch.Node != nil && ch.Node.Tag == "body" {
+				return ch
+			}
+		}
+	}
+	return root
+}
+
+// createsStackingContext reports whether an element with style st establishes a
+// stacking context, over the properties the engine parses.
+func createsStackingContext(st *css.Style) bool {
+	if st == nil {
+		return false
+	}
+	switch {
+	case st.Position == css.PositionFixed || st.Position == css.PositionSticky,
+		st.Position.Positioned() && !st.ZIndexAuto,
+		st.HasOpacity && st.Opacity < 1,
+		len(st.Filters) > 0 || len(st.BackdropFilters) > 0,
+		st.TranslateX != (css.Length{}) || st.TranslateY != (css.Length{}),
+		st.RotateDeg != 0 || st.HasScale,
+		st.MaskImage != "" || st.ClipPath != "":
+		return true
+	}
+	return false
 }
 
 // indexBoxes records every element box (those carrying a DOM node) by its node,

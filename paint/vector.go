@@ -179,6 +179,12 @@ func (v *vpainter) content(box *layout.Box, clip image.Rectangle) {
 		defer v.c.Restore()
 		v.clipRect(inner)
 	}
+	// Negative z-index children go under this box's own content.
+	for _, ch := range box.Children {
+		if ch.PaintsBelowContent() {
+			v.box(ch, inner)
+		}
+	}
 	// 5.5 List marker: the item's label.
 	if !hidden && box.Marker != nil {
 		v.mark(Mark{Node: box.Node, Label: true})
@@ -197,7 +203,9 @@ func (v *vpainter) content(box *layout.Box, clip image.Rectangle) {
 	}
 	// 7. Children.
 	for _, ch := range box.Children {
-		v.box(ch, inner)
+		if !ch.PaintsBelowContent() {
+			v.box(ch, inner)
+		}
 	}
 }
 
