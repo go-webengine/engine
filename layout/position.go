@@ -77,20 +77,17 @@ func (l *layouter) positioned(root *Box, viewportW, viewportH, total float64) fl
 		}
 		return placed[i].order < placed[j].order
 	})
-	// A negative z-index box paints below the in-flow content of its stacking
-	// context (CSS 2.1 Appendix E, step 3), so it goes in front of that
-	// context box's children instead of on top of the whole page.
-	below := map[*Box][]*Box{}
 	for _, p := range placed {
+		root.Children = append(root.Children, p.box)
+		// A negative z-index box paints below the in-flow content of its
+		// stacking context (CSS 2.1 Appendix E, step 3), not on top of the page.
 		var sc *Box
 		if p.z < 0 {
 			sc = l.stackingContextOf(p.box.Node, nb, root)
 		}
 		if sc != nil {
 			p.box.BelowContent = true
-			below[sc] = append(below[sc], p.box)
-		} else {
-			root.Children = append(root.Children, p.box)
+			sc.Below = append(sc.Below, p.box)
 		}
 		// Absolutely-positioned content is part of the scrollable page; fixed
 		// content is anchored to the viewport and never grows the page.
@@ -100,16 +97,41 @@ func (l *layouter) positioned(root *Box, viewportW, viewportH, total float64) fl
 			}
 		}
 	}
-	for sc, boxes := range below {
-		sc.Children = append(boxes, sc.Children...)
-	}
 	return total
+}
+
+// paintOrderUnsafe reports whether moving a box's paint into the context around
+// n could lose pixels: a rotate or scale layer captures only its own border box,
+// and an overflow clip on an ancestor of the context would cut a box it does not
+// clip when painted from the root. html and body are left out: their overflow
+// belongs to the viewport.
+func (l *layouter) paintOrderUnsafe(n *dom.Node) bool {
+	context := false
+	for p := elementParentOf(n); p != nil; p = elementParentOf(p) {
+		st := l.sm[p]
+		if st == nil {
+			continue
+		}
+		if st.RotateDeg != 0 || st.HasScale {
+			return true
+		}
+		if context && p.Tag != "html" && p.Tag != "body" &&
+			(st.OverflowX != css.OverflowVisible || st.OverflowY != css.OverflowVisible) {
+			return true
+		}
+		context = context || createsStackingContext(st) || l.isZIndexedItem(p)
+	}
+	return false
 }
 
 // stackingContextOf returns the box of n's nearest ancestor that establishes a
 // stacking context, or the root context's box when there is none. It returns
-// nil when that ancestor has no box to file under (a plain inline element).
+// nil, keeping the on-top paint order, when that ancestor has no box (a plain
+// inline element) or when paintOrderUnsafe.
 func (l *layouter) stackingContextOf(n *dom.Node, nb map[*dom.Node]*Box, root *Box) *Box {
+	if l.paintOrderUnsafe(n) {
+		return nil
+	}
 	for p := elementParentOf(n); p != nil; p = elementParentOf(p) {
 		b := nb[p]
 		if b != nil && createsStackingContext(l.sm[p]) {

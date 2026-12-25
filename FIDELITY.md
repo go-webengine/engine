@@ -2175,9 +2175,12 @@ Restated against what was actually verified that day:
   the content of its stacking context (CSS 2.1 Appendix E), outside that
   box's overflow clip. Still approximate: positive z-index boxes are ordered
   page-wide; a context that is a plain inline element keeps the old order
-  (painted on top); a context box that clips does not clip a negative child
-  it contains; `filter`-like properties the engine does not parse
-  (`mix-blend-mode`, `contain`, `perspective`) establish no context.
+  (painted on top), and so does a box under a rotate or scale, or with an
+  `overflow` clip above its context (moving it could crop pixels); a context
+  box that clips does not clip a negative child it contains. Not recognised
+  as contexts: a flex item under `display: contents`, a shadow host, a
+  standalone `translate`, a `<button>`, and the properties the engine does
+  not parse (`mix-blend-mode`, `contain`, `perspective`).
 
 ## Reproduce
 

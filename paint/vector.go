@@ -172,10 +172,8 @@ func (v *vpainter) content(box *layout.Box, clip image.Rectangle) {
 	}
 	// Negative z-index children go under this box's own content, and outside
 	// its overflow clip (see paintBoxContent).
-	for _, ch := range box.Children {
-		if ch.PaintsBelowContent() {
-			v.box(ch, clip)
-		}
+	for _, ch := range box.Below {
+		v.box(ch, clip)
 	}
 	inner := descendantClip(clip, box)
 	if inner != clip {

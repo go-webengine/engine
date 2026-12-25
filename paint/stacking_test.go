@@ -15,7 +15,7 @@ func TestNegativeZIndexChildPaintsBelowContent(t *testing.T) {
 	under := &layout.Box{Node: div(), W: 60, H: 30, Position: css.PositionAbsolute, BelowContent: true,
 		Style: &css.Style{Position: css.PositionAbsolute, ZIndex: -1, Background: rgb(255, 0, 0)}}
 	box := &layout.Box{Node: div(), W: 60, H: 30, Style: &css.Style{ZIndexAuto: true},
-		Children: []*layout.Box{under},
+		Children: []*layout.Box{under}, Below: []*layout.Box{under},
 		Lines: []*layout.LineBox{{
 			Items: []*layout.InlineItem{{Text: "█", Style: ts, X: 10, Y: 2, Ascent: 18, Width: 20, LineHeight: 26}},
 		}},
@@ -45,5 +45,17 @@ func TestNegativeZIndexChildPaintsBelowContent(t *testing.T) {
 	}
 	if dark == 0 {
 		t.Error("raster: the negative z-index child covers the text")
+	}
+}
+
+// An offscreen layer (opacity, filter) is sized from the subtree it paints,
+// including the boxes it lists in Below and those hanging from a line item.
+func TestSubtreeExtentIncludesBelowAndNestedBoxes(t *testing.T) {
+	nested := &layout.Box{Node: div(), X: 0, Y: 40, W: 10, H: 10,
+		Below: []*layout.Box{{Node: div(), X: 90, Y: 0, W: 10, H: 10}}}
+	box := &layout.Box{Node: div(), W: 20, H: 20,
+		Lines: []*layout.LineBox{{Items: []*layout.InlineItem{{NestedBox: nested}}}}}
+	if got, want := subtreeExtent(box), image.Rect(0, 0, 100, 50); got != want {
+		t.Errorf("extent = %v, want %v", got, want)
 	}
 }

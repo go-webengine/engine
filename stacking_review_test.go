@@ -36,6 +36,15 @@ func TestNegativeZIndexBackdropStaysVisible(t *testing.T) {
 		{"will-change", wrapped("will-change:transform"), 50, 50},
 		{"flex item", `<style>body{margin:0;min-height:400px}</style><section style="background:#0f0;display:flex">` +
 			`<div style="z-index:0;width:200px;height:200px">` + back + `</div></section>`, 50, 50},
+		{"rotate", wrapped("transform:rotate(1deg)"), 300, 300},
+		{"scale", wrapped("transform:scale(0.9)"), 300, 300},
+		{"rotated outer", `<style>body{margin:0;min-height:400px}</style><div style="transform:rotate(1deg);width:100px;height:100px">` +
+			`<div style="position:relative;z-index:0">` + back + `</div></div>`, 300, 300},
+		{"clip above context", `<style>body{margin:0;min-height:400px}</style><div style="overflow:hidden;width:50px;height:50px">` +
+			`<div style="opacity:.999">` + back + `</div></div>`, 150, 80},
+		{"opacity around inline-block", `<style>body{margin:0;min-height:400px}.b{display:inline-block;position:relative;` +
+			`z-index:0;padding:20px 60px}` + before + `</style><section style="background:#0f0;padding:40px">` +
+			`<div style="opacity:.999;height:20px"><a class="b">Go</a></div></section>`, 50, 80},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := New()

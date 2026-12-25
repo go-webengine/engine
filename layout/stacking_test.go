@@ -1,13 +1,35 @@
 package layout
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/go-webengine/engine/css"
 )
 
-// A negative z-index box is filed first under its stacking context's box:
-// body's when <html> paints no background of its own, else the root box.
+// listedUnder returns the box whose Below holds a negative z-index box, and
+// checks that the listed box stayed a child of the root.
+func listedUnder(t *testing.T, root *Box) *Box {
+	t.Helper()
+	var owner *Box
+	var walk func(*Box)
+	walk = func(b *Box) {
+		for _, under := range b.Below {
+			owner = b
+			if !under.PaintsBelowContent() || !slices.Contains(root.Children, under) {
+				t.Error("a listed box must be marked and stay a child of the root")
+			}
+		}
+		for _, ch := range b.Children {
+			walk(ch)
+		}
+	}
+	walk(root)
+	return owner
+}
+
+// A negative z-index box is painted by its stacking context's box: body's when
+// <html> paints no background of its own, else the root box.
 func TestNegativeZIndexFiledUnderStackingContext(t *testing.T) {
 	const under = `<div id="u" style="position:absolute;z-index:-1;width:10px;height:10px"></div>`
 	for _, tc := range []struct{ name, src, parent string }{
@@ -16,20 +38,7 @@ func TestNegativeZIndexFiledUnderStackingContext(t *testing.T) {
 		{"sticky ancestor, through a plain box", `<body><div id="c" style="position:sticky"><div>x` + under + `</div></div></body>`, "div"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var parent *Box
-			var walk func(*Box)
-			walk = func(b *Box) {
-				for _, ch := range b.Children {
-					if ch.PaintsBelowContent() {
-						parent = b
-						if b.Children[0] != ch {
-							t.Error("not the first child")
-						}
-					}
-					walk(ch)
-				}
-			}
-			walk(layoutHTML(t, tc.src, 200))
+			parent := listedUnder(t, layoutHTML(t, tc.src, 200))
 			if parent == nil || parent.Node.Tag != tc.parent {
 				t.Fatalf("filed under %v, want <%s>", parent, tc.parent)
 			}
@@ -48,16 +57,9 @@ func TestNegativeZIndexFiledUnderStackingContext(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var parent string
-			var walk func(*Box)
-			walk = func(b *Box) {
-				for _, ch := range b.Children {
-					if ch.PaintsBelowContent() {
-						parent = b.Node.Tag
-					}
-					walk(ch)
-				}
+			if owner := listedUnder(t, layoutHTML(t, tc.src, 200)); owner != nil {
+				parent = owner.Node.Tag
 			}
-			walk(layoutHTML(t, tc.src, 200))
 			want := ""
 			if tc.filed {
 				want = "div"
@@ -73,6 +75,33 @@ func TestNegativeZIndexFiledUnderStackingContext(t *testing.T) {
 	var none *Box
 	if none.PaintsBelowContent() {
 		t.Error("a nil box paints nowhere")
+	}
+}
+
+// Under a rotate or scale, or below a clip that is not the context's own, the
+// box keeps painting on top: moving it could lose pixels.
+func TestNegativeZIndexKeptOnTopWhenMovingCouldCrop(t *testing.T) {
+	const under = `<div style="position:absolute;z-index:-1;width:10px;height:10px"></div>`
+	wrap := func(outer, inner string) string {
+		return `<body><div style="` + outer + `"><div style="` + inner + `">x` + under + `</div></div></body>`
+	}
+	for _, tc := range []struct {
+		name, src string
+		listed    bool
+	}{
+		{"rotated context", wrap("", "transform:rotate(1deg)"), false},
+		{"scaled ancestor", wrap("transform:scale(.5)", "opacity:.5"), false},
+		{"clip-x above the context", wrap("overflow-x:hidden", "opacity:.5"), false},
+		{"clip-y above the context", wrap("overflow-y:clip", "opacity:.5"), false},
+		{"clip on the context itself", wrap("", "opacity:.5;overflow:hidden"), true},
+		{"clip inside the context", wrap("opacity:.5", "overflow:hidden"), true},
+		{"body clip", `<body style="overflow:hidden"><div style="opacity:.5">` + under + `</div></body>`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := listedUnder(t, layoutHTML(t, tc.src, 200)) != nil; got != tc.listed {
+				t.Errorf("listed = %v, want %v", got, tc.listed)
+			}
+		})
 	}
 }
 

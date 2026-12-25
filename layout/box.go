@@ -70,15 +70,17 @@ type Box struct {
 	// on any other box.
 	SuppressOwnBorder bool
 
-	// BelowContent marks an out-of-flow negative z-index box that was filed
-	// under its stacking context's box. One whose context has no box of its
-	// own is not marked, and paints above the page as it did before.
+	// Below lists the negative z-index boxes this stacking context's box paints
+	// under its own content. It only changes paint order: each stays a child of
+	// the root box, so extents, geometry and hit testing are unaffected.
+	Below []*Box
+	// BelowContent marks a box listed in some Below, so that it is not painted
+	// a second time as a child of the root.
 	BelowContent bool
 }
 
-// PaintsBelowContent reports whether a child box paints under its parent's own
-// marker and inline content rather than after them: a negative z-index box
-// that layout filed under its stacking context's box (see BelowContent).
+// PaintsBelowContent reports whether a box is painted by its stacking
+// context's box, under that box's content, rather than as a child.
 func (b *Box) PaintsBelowContent() bool {
 	return b != nil && b.BelowContent
 }
