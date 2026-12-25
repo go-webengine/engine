@@ -103,7 +103,7 @@ func (l *layouter) positioned(root *Box, viewportW, viewportH, total float64) fl
 // paintOrderUnsafe reports whether moving a box's paint into the context around
 // n could lose pixels: a rotate or scale layer captures only its own border box,
 // and an overflow clip on an ancestor of the context would cut a box it does not
-// clip when painted from the root (see viewportOverflow for the exception).
+// clip when painted from the root (html and body only clip as viewportBoxClips says).
 func (l *layouter) paintOrderUnsafe(n *dom.Node) bool {
 	context := false
 	for p := elementParentOf(n); p != nil; p = elementParentOf(p) {
@@ -114,8 +114,11 @@ func (l *layouter) paintOrderUnsafe(n *dom.Node) bool {
 		if st.RotateDeg != 0 || st.HasScale {
 			return true
 		}
-		if context && !viewportOverflow(p, st) &&
+		if context && p.Tag != "html" && p.Tag != "body" &&
 			(st.OverflowX != css.OverflowVisible || st.OverflowY != css.OverflowVisible) {
+			return true
+		}
+		if context && viewportBoxClips(p, st) {
 			return true
 		}
 		context = context || createsStackingContext(st) || l.isZIndexedItem(p)
@@ -123,12 +126,13 @@ func (l *layouter) paintOrderUnsafe(n *dom.Node) bool {
 	return false
 }
 
-// viewportOverflow reports whether p's overflow is left to the viewport: html
-// or body, unless the painter clips its box anyway (a definite height or
-// nowrap, the same condition as paint's clipsContent).
-func viewportOverflow(p *dom.Node, st *css.Style) bool {
+// viewportBoxClips reports whether p is html or body and the painter clips its
+// box anyway: a clipping overflow with a definite height or nowrap, the same
+// condition as paint's clipsContent. Otherwise their overflow is the viewport's.
+func viewportBoxClips(p *dom.Node, st *css.Style) bool {
 	return (p.Tag == "html" || p.Tag == "body") &&
-		(st.Height.Auto || st.Height.IsPercent) && st.WhiteSpace != css.WSNoWrap
+		(st.OverflowX.Clips() || st.OverflowY.Clips()) &&
+		((!st.Height.Auto && !st.Height.IsPercent) || st.WhiteSpace == css.WSNoWrap)
 }
 
 // stackingContextOf returns the box of n's nearest ancestor that establishes a
