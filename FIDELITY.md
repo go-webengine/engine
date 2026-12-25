@@ -32,6 +32,14 @@ them with the commands at the bottom. The measured-vs-Chrome numbers live in
 - **`aspect-ratio`** beyond 32 bits either way, or not finite, is `auto`.
 - **Not done**: the padding and borders of an *inline* replaced element still take no room in the line, and its percentage height is `auto`; so is the percentage height of a replaced element that is itself a grid item or a table cell; a container that shrinks to fit is sized as if a percentage height in it were `auto`; `min-height` and `max-height` do not change the size of a replaced element, except where a flex row stretches it; `aspect-ratio` applies to the content box even with `box-sizing: border-box`; a column flex container does not stretch a replaced element.
 
+## 2026-12-24 — PDF: a large opaque image is stored as JPEG only when that is smaller than storing it without loss
+
+Every opaque image of 200×200 pixels or more used to be re-encoded as JPEG in the PDF output. That suits a photograph, but it made a screenshot, a diagram or a flat background both larger and blurred at its edges. The two encodings are now compared and the smaller one is written.
+
+- **Measured** on 320×240 test images, JPEG against lossless: flat colour 1796 and 428 bytes; a page of text 44980 and 2533 bytes; a noisy photograph 17910 and 191546 bytes, which stays JPEG. A flat 1280×720 slide background takes 14996 and 5412 bytes.
+- **Limit**: the PDF holds the shorter of two lossless encodings, with and without PNG row filters. The size of the filtered one is estimated with a PNG file, which has a container of its own and does not always choose the same row filters. When the JPEG and the lossless form are close in size, the larger of the two may be written.
+- **Unchanged**: images below 200×200 pixels and images with any transparency are always stored without loss.
+
 ## 2026-12-24 — `font-variant-numeric` and `font-feature-settings` (feature, PR #460)
 
 Both properties were ignored: a page asking for proportional or tabular figures got the font's default digits. They now select OpenType features in measurement, raster painting and PDF output, so a line is laid out at the width it is painted at.
