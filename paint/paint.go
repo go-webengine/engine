@@ -213,10 +213,11 @@ func paintBoxContent(dst *image.RGBA, pp *painter.PixelPainter, box *layout.Box,
 	// is what confines the sr-only / visually-hidden pattern's overflowing text
 	// to its 1×1 box instead of painting it at full size.
 	inner := descendantClip(clip, box)
-	// Negative z-index children go under this box's own content.
+	// Negative z-index children go under this box's own content. Like every
+	// out-of-flow box filed under the root, they skip this box's overflow clip.
 	for _, ch := range box.Children {
 		if ch.PaintsBelowContent() {
-			paintBox(dst, pp, ch, f, imgs, bgImgs, inner)
+			paintBox(dst, pp, ch, f, imgs, bgImgs, clip)
 		}
 	}
 	// 5.5 List-item marker (bullet or ordinal) in the indent left of the content.

@@ -69,13 +69,18 @@ type Box struct {
 	// layout.table, read by paint's generic per-box border step; never set
 	// on any other box.
 	SuppressOwnBorder bool
+
+	// BelowContent marks an out-of-flow negative z-index box that was filed
+	// under its stacking context's box. One whose context has no box of its
+	// own is not marked, and paints above the page as it did before.
+	BelowContent bool
 }
 
 // PaintsBelowContent reports whether a child box paints under its parent's own
-// marker and inline content rather than after them: an out-of-flow box with a
-// negative z-index, which layout files under its stacking context's box.
+// marker and inline content rather than after them: a negative z-index box
+// that layout filed under its stacking context's box (see BelowContent).
 func (b *Box) PaintsBelowContent() bool {
-	return b != nil && b.Position.OutOfFlow() && b.Style != nil && !b.Style.ZIndexAuto && b.Style.ZIndex < 0
+	return b != nil && b.BelowContent
 }
 
 // Marker is a laid-out outside list-item marker (an inside one is an inline

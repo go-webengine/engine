@@ -12,7 +12,7 @@ import (
 // both the raster and the vector painter.
 func TestNegativeZIndexChildPaintsBelowContent(t *testing.T) {
 	ts := &css.Style{FontSize: 20, Color: rgb(0, 0, 0)}
-	under := &layout.Box{Node: div(), W: 60, H: 30, Position: css.PositionAbsolute,
+	under := &layout.Box{Node: div(), W: 60, H: 30, Position: css.PositionAbsolute, BelowContent: true,
 		Style: &css.Style{Position: css.PositionAbsolute, ZIndex: -1, Background: rgb(255, 0, 0)}}
 	box := &layout.Box{Node: div(), W: 60, H: 30, Style: &css.Style{ZIndexAuto: true},
 		Children: []*layout.Box{under},

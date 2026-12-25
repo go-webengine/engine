@@ -170,6 +170,13 @@ func (v *vpainter) content(box *layout.Box, clip image.Rectangle) {
 	if !hidden && st != nil && !box.Anonymous && box.W > 0 && box.H > 0 && overlaps(own, clip) {
 		v.edges(st.Border, own, radiusOf(st, box.W, box.H), true, true)
 	}
+	// Negative z-index children go under this box's own content, and outside
+	// its overflow clip (see paintBoxContent).
+	for _, ch := range box.Children {
+		if ch.PaintsBelowContent() {
+			v.box(ch, clip)
+		}
+	}
 	inner := descendantClip(clip, box)
 	if inner != clip {
 		if inner.Empty() {
@@ -178,12 +185,6 @@ func (v *vpainter) content(box *layout.Box, clip image.Rectangle) {
 		v.c.Save()
 		defer v.c.Restore()
 		v.clipRect(inner)
-	}
-	// Negative z-index children go under this box's own content.
-	for _, ch := range box.Children {
-		if ch.PaintsBelowContent() {
-			v.box(ch, inner)
-		}
 	}
 	// 5.5 List marker: the item's label.
 	if !hidden && box.Marker != nil {

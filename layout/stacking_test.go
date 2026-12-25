@@ -35,6 +35,41 @@ func TestNegativeZIndexFiledUnderStackingContext(t *testing.T) {
 			}
 		})
 	}
+	// A flex or grid item with a z-index establishes a context; a box whose
+	// context is a plain inline element has nowhere to be filed.
+	for _, tc := range []struct {
+		name, src string
+		filed     bool
+	}{
+		{"flex item", `<body><div style="display:flex"><div style="z-index:0">x` + under + `</div></div></body>`, true},
+		{"grid item", `<body><div style="display:grid"><div style="z-index:0">x` + under + `</div></div></body>`, true},
+		{"block child with z-index", `<body><div><div style="z-index:0">x` + under + `</div></div></body>`, true},
+		{"inline context", `<body><span style="position:relative;z-index:0">x` + under + `</span></body>`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var parent string
+			var walk func(*Box)
+			walk = func(b *Box) {
+				for _, ch := range b.Children {
+					if ch.PaintsBelowContent() {
+						parent = b.Node.Tag
+					}
+					walk(ch)
+				}
+			}
+			walk(layoutHTML(t, tc.src, 200))
+			want := ""
+			if tc.filed {
+				want = "div"
+				if tc.name == "block child with z-index" {
+					want = "body"
+				}
+			}
+			if parent != want {
+				t.Errorf("filed under %q, want %q", parent, want)
+			}
+		})
+	}
 	var none *Box
 	if none.PaintsBelowContent() {
 		t.Error("a nil box paints nowhere")
@@ -59,6 +94,9 @@ func TestCreatesStackingContext(t *testing.T) {
 		"scale":           auto(func(s *css.Style) { s.HasScale = true }),
 		"mask":            auto(func(s *css.Style) { s.MaskImage = "m" }),
 		"clip-path":       auto(func(s *css.Style) { s.ClipPath = "polygon()" }),
+		"transform":       auto(func(s *css.Style) { s.HasTransform = true }),
+		"isolation":       auto(func(s *css.Style) { s.Isolate = true }),
+		"will-change":     auto(func(s *css.Style) { s.WillChangeContext = true }),
 	} {
 		if !createsStackingContext(st) {
 			t.Errorf("%s: no stacking context", name)

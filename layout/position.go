@@ -82,8 +82,12 @@ func (l *layouter) positioned(root *Box, viewportW, viewportH, total float64) fl
 	// context box's children instead of on top of the whole page.
 	below := map[*Box][]*Box{}
 	for _, p := range placed {
+		var sc *Box
 		if p.z < 0 {
-			sc := l.stackingContextOf(p.box.Node, nb, root)
+			sc = l.stackingContextOf(p.box.Node, nb, root)
+		}
+		if sc != nil {
+			p.box.BelowContent = true
 			below[sc] = append(below[sc], p.box)
 		} else {
 			root.Children = append(root.Children, p.box)
@@ -103,10 +107,19 @@ func (l *layouter) positioned(root *Box, viewportW, viewportH, total float64) fl
 }
 
 // stackingContextOf returns the box of n's nearest ancestor that establishes a
-// stacking context, or the root context's box when there is none.
+// stacking context, or the root context's box when there is none. It returns
+// nil when that ancestor has no box to file under (a plain inline element).
 func (l *layouter) stackingContextOf(n *dom.Node, nb map[*dom.Node]*Box, root *Box) *Box {
 	for p := elementParentOf(n); p != nil; p = elementParentOf(p) {
-		if b := nb[p]; b != nil && createsStackingContext(l.sm[p]) {
+		b := nb[p]
+		if b != nil && createsStackingContext(l.sm[p]) {
+			return b
+		}
+		// A context with no box must not hand n to a context further out.
+		if b == nil && createsStackingContext(l.sm[p]) {
+			return nil
+		}
+		if l.isZIndexedItem(p) {
 			return b
 		}
 	}
@@ -121,6 +134,20 @@ func (l *layouter) stackingContextOf(n *dom.Node, nb map[*dom.Node]*Box, root *B
 		}
 	}
 	return root
+}
+
+// isZIndexedItem reports whether n is a flex or grid item with a z-index,
+// which establishes a stacking context even when not positioned.
+func (l *layouter) isZIndexedItem(n *dom.Node) bool {
+	st, parent := l.sm[n], l.sm[elementParentOf(n)]
+	if st == nil || st.ZIndexAuto || parent == nil {
+		return false
+	}
+	switch parent.Display {
+	case css.DisplayFlex, css.DisplayInlineFlex, css.DisplayGrid:
+		return true
+	}
+	return false
 }
 
 // createsStackingContext reports whether an element with style st establishes a
@@ -138,6 +165,8 @@ func createsStackingContext(st *css.Style) bool {
 		st.RotateDeg != 0 || st.HasScale,
 		st.MaskImage != "" || st.ClipPath != "":
 		return true
+	case st.HasTransform || st.Isolate || st.WillChangeContext:
+		return true
 	}
 	return false
 }
@@ -150,6 +179,14 @@ func indexBoxes(box *Box, nb map[*dom.Node]*Box) {
 	}
 	for _, ch := range box.Children {
 		indexBoxes(ch, nb)
+	}
+	// An inline-block or inline-flex box hangs from its line item instead.
+	for _, line := range box.Lines {
+		for _, it := range line.Items {
+			if it.NestedBox != nil {
+				indexBoxes(it.NestedBox, nb)
+			}
+		}
 	}
 }
 
