@@ -2269,14 +2269,11 @@ func parseClampFontSize(v string, vw, emRef float64) (float64, bool) {
 // parseAspectRatio parses a lower-case `aspect-ratio` value: a bare number
 // ("1.333") or "<W>/<H>" ("16/9"). It reports false for an invalid value, whose
 // declaration is ignored. A ratio of 0 is "no ratio", Style.AspectRatio's own
-// value for auto. The valid forms this engine does not model, "auto <ratio>",
-// "<ratio> auto" and a function such as calc(), are no ratio too.
+// value for auto; "auto <ratio>" and "<ratio> auto", which this engine does not
+// model, are no ratio too. A math function is not supported, so not valid here.
 func parseAspectRatio(v string) (float64, bool) {
 	switch v {
 	case "auto", "initial", "unset", "revert", "revert-layer":
-		return 0, true
-	}
-	if strings.Contains(v, "(") {
 		return 0, true
 	}
 	auto := false
@@ -2306,12 +2303,16 @@ func parseAspectRatio(v string) (float64, bool) {
 }
 
 // parseRatioNumber parses one side of a <ratio>, a number that is not negative.
-// One too large for a float64 is valid, and infinite; the words "inf" and "nan",
-// which ParseFloat takes, are not numbers in CSS.
+// One too large for a float64 is valid, and infinite. ParseFloat takes more than
+// a CSS number: words, hexadecimal, underscores and a final point.
 func parseRatioNumber(s string) (float64, bool) {
-	f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
-	if errors.Is(err, strconv.ErrRange) {
-		return f, f > 0
+	s = strings.TrimSpace(s)
+	if strings.Trim(s, "0123456789+-.e") != "" {
+		return 0, false
 	}
-	return f, err == nil && f >= 0 && !math.IsInf(f, 0)
+	if _, frac, point := strings.Cut(s, "."); point && (frac == "" || frac[0] < '0' || frac[0] > '9') {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	return f, (err == nil || errors.Is(err, strconv.ErrRange)) && f >= 0
 }

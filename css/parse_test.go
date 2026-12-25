@@ -808,7 +808,10 @@ func TestApplyAspectRatio(t *testing.T) {
 		{"no ratio", 0, []string{"auto", "AUTO", "initial", "unset", "revert", "revert-layer"}},
 		{"degenerate, so auto", 0, []string{"0", "16/0", "0/9", "0/0", "1e400", "1/1e400", "1e400/1e400", "1e-400"}},
 		{"beyond 32 bits, so auto", 0, []string{"1e300/1e-300", "1e300", "1e-300", "3e9", "1/3e9"}},
-		{"valid but not modelled", 0, []string{"auto 1/1", "16 / 9 auto", "auto 2", "calc(16 / 9)"}},
+		{"valid but not modelled", 0, []string{"auto 1/1", "16 / 9 auto", "auto 2"}},
+		{"a function, so ignored", 2, []string{"calc(16 / 9)", "calc(16) / 9", "min(1, 3)", "foo(1)"}},
+		{"not a CSS number", 2, []string{"1_6/9", "1_6", "0x1p4", "0x10", "16.", "16./9", "1/9.", "1.e3", "1.5.2", "e5", "+", "."}},
+		{"CSS number forms", 1.5, []string{"+1.5", "15e-1", "15E-1/1", ".15e1", "+.3e+1/2", "01.50"}},
 		{"invalid, so ignored", 2, []string{"not-a-ratio", "-1", "1/-1", "-1/-1", "-1e400", "1/-1e400", "16/", "/9", "1/2/3", "",
 			"nan", "inf", "1/inf", "1/nan", "infinity", "auto auto", "auto -1", "auto / 1", "1 / auto", "1 auto 1", "2 1"}},
 		{"spaces", 1.5, []string{"3 / 2", " 3/2 "}},
@@ -819,6 +822,43 @@ func TestApplyAspectRatio(t *testing.T) {
 			if s.AspectRatio != tc.want {
 				t.Errorf("aspect-ratio 2/1 then %q (%s) = %v, want %v", v, tc.what, s.AspectRatio, tc.want)
 			}
+		}
+	}
+}
+
+// TestCascadeAspectRatio: an invalid or unsupported aspect-ratio leaves the
+// earlier one, but one that uses var() has already replaced it, so an invalid
+// result is auto.
+func TestCascadeAspectRatio(t *testing.T) {
+	for value, want := range map[string]float64{
+		"3/2":                3.0 / 2,
+		"auto":               0,
+		"bogus":              2,
+		"calc(16/9)":         2,
+		"calc(16) / 9":       2,
+		"min(1, 3)":          2,
+		"foo(1)":             2,
+		"var(--good)":        3,
+		"var(--w) / 2":       4,
+		"var(--bad)":         0,
+		"var(--none)":        0,
+		"var(--none, 5)":     5,
+		"var(--none, bogus)": 0,
+		"var(--calc)":        0,
+	} {
+		src := `<html><head><style>
+p, p::before { --good:3/1; --w:8; --bad:zzz; --calc:calc(16/9); aspect-ratio:2/1; aspect-ratio:` + value + ` }
+p::before { content:"x" }
+</style></head><body><p>x</p></body></html>`
+		st := styleOf(t, src, "p")
+		if st.AspectRatio != want {
+			t.Errorf("aspect-ratio 2/1 then %q = %v, want %v", value, st.AspectRatio, want)
+		}
+		if st.Before == nil {
+			t.Fatalf("%q: no ::before", value)
+		}
+		if st.Before.AspectRatio != want {
+			t.Errorf("::before: aspect-ratio 2/1 then %q = %v, want %v", value, st.Before.AspectRatio, want)
 		}
 	}
 }
