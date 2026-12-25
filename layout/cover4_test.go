@@ -121,9 +121,16 @@ func TestWidthBoundBorderBoxNegative(t *testing.T) {
 func TestResolvedReplacedSizeDefensiveGuards(t *testing.T) {
 	// A nil style returns the intrinsic size unchanged, and so does a style
 	// with auto sizes for an intrinsic width of 0, which has no ratio.
-	if w, h := resolvedReplacedSize(nil, 100, 50, 200); w != 100 || h != 50 {
-		t.Errorf("nil style = %v,%v want 100,50", w, h)
-	}
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("nil style: panic: %v", r)
+			}
+		}()
+		if w, h := resolvedReplacedSize(nil, 100, 50, 200); w != 100 || h != 50 {
+			t.Errorf("nil style = %v,%v want 100,50", w, h)
+		}
+	}()
 	auto := css.Length{Auto: true}
 	if w, h := resolvedReplacedSize(&css.Style{Width: auto, Height: auto, MaxWidth: auto}, 0, 50, 200); w != 0 || h != 50 {
 		t.Errorf("zero intrinsic width = %v,%v want 0,50", w, h)

@@ -785,9 +785,9 @@ func TestApplyNegativeSizes(t *testing.T) {
 }
 
 // TestApplyAspectRatio covers `aspect-ratio`'s own parseAspectRatio grammar:
-// a bare number, a "<W>/<H>" ratio, "auto" and any unparseable value all
-// resetting AspectRatio to 0 (see css.Style.AspectRatio's own doc comment for
-// the confirmed real need — round 86).
+// a bare number, a "<W>/<H>" ratio, the values that mean no ratio, and invalid
+// ones, which leave the earlier declaration alone (see css.Style.AspectRatio's
+// own doc comment for the confirmed real need — round 86).
 func TestApplyAspectRatio(t *testing.T) {
 	s := initialStyle()
 	apply := func(v string) { s.apply(Declaration{Property: "aspect-ratio", Value: v}, 16, nil) }
@@ -800,20 +800,25 @@ func TestApplyAspectRatio(t *testing.T) {
 	if s.AspectRatio != 1.5 {
 		t.Errorf("aspect-ratio bare number = %v, want 1.5", s.AspectRatio)
 	}
-	apply("auto")
-	if s.AspectRatio != 0 {
-		t.Errorf("aspect-ratio auto = %v, want 0 (no ratio)", s.AspectRatio)
-	}
-	// Re-set a real ratio, then confirm each unparseable form resets to 0
-	// rather than leaving the PREVIOUS ratio in effect.
-	for _, bad := range []string{"not-a-ratio", "16/0", "0/9", "-1", "16/", "nan", "inf", "1/inf", "1/nan", "1e300/1e-300", "1e300", "1e-300", "3e9", "1/3e9"} {
-		apply("2/1")
-		if s.AspectRatio == 0 {
-			t.Fatalf("setup: aspect-ratio 2/1 should have set a non-zero ratio")
-		}
-		apply(bad)
-		if s.AspectRatio != 0 {
-			t.Errorf("aspect-ratio %q = %v, want 0 (unparseable, must not keep the prior ratio)", bad, s.AspectRatio)
+	for _, tc := range []struct {
+		what   string
+		want   float64
+		values []string
+	}{
+		{"no ratio", 0, []string{"auto", "AUTO", "initial", "unset", "revert", "revert-layer"}},
+		{"degenerate, so auto", 0, []string{"0", "16/0", "0/9", "0/0", "1e400", "1/1e400", "1e400/1e400", "1e-400"}},
+		{"beyond 32 bits, so auto", 0, []string{"1e300/1e-300", "1e300", "1e-300", "3e9", "1/3e9"}},
+		{"valid but not modelled", 0, []string{"auto 1/1", "16 / 9 auto", "auto 2", "calc(16 / 9)"}},
+		{"invalid, so ignored", 2, []string{"not-a-ratio", "-1", "1/-1", "-1/-1", "-1e400", "1/-1e400", "16/", "/9", "1/2/3", "",
+			"nan", "inf", "1/inf", "1/nan", "infinity", "auto auto", "auto -1", "auto / 1", "1 / auto", "1 auto 1", "2 1"}},
+		{"spaces", 1.5, []string{"3 / 2", " 3/2 "}},
+	} {
+		for _, v := range tc.values {
+			apply("2/1")
+			apply(v)
+			if s.AspectRatio != tc.want {
+				t.Errorf("aspect-ratio 2/1 then %q (%s) = %v, want %v", v, tc.what, s.AspectRatio, tc.want)
+			}
 		}
 	}
 }

@@ -10,6 +10,7 @@
 package css
 
 import (
+	"errors"
 	"math"
 	"strconv"
 	"strings"
@@ -2265,34 +2266,52 @@ func parseClampFontSize(v string, vw, emRef float64) (float64, bool) {
 	return result, true
 }
 
-// parseAspectRatio parses an `aspect-ratio` value's <ratio> grammar: a bare
-// number ("1.333") or "<W>/<H>" ("16/9"). The real, mixed "auto <ratio>" /
-// "<ratio> auto" forms (letting content size override the ratio) and the
-// bare "auto" keyword are not distinguished from any other unparseable
-// value here — both return ok=false, which the caller (applyProperty) turns
-// into AspectRatio=0, this style's own "no ratio" value, matching the
-// pre-existing convention every other unmodelled/reset keyword in this file
-// already follows (see e.g. min-width/max-height's own "none" handling).
+// parseAspectRatio parses a lower-case `aspect-ratio` value: a bare number
+// ("1.333") or "<W>/<H>" ("16/9"). It reports false for an invalid value, whose
+// declaration is ignored. A ratio of 0 is "no ratio", Style.AspectRatio's own
+// value for auto. The valid forms this engine does not model, "auto <ratio>",
+// "<ratio> auto" and a function such as calc(), are no ratio too.
 func parseAspectRatio(v string) (float64, bool) {
-	v = strings.TrimSpace(v)
-	w, h, ok := strings.Cut(v, "/")
-	wf, err := strconv.ParseFloat(strings.TrimSpace(w), 64)
-	if err != nil || wf <= 0 {
+	switch v {
+	case "auto", "initial", "unset", "revert", "revert-layer":
+		return 0, true
+	}
+	if strings.Contains(v, "(") {
+		return 0, true
+	}
+	auto := false
+	if f := strings.Fields(v); len(f) > 1 && f[0] == "auto" {
+		v, auto = strings.Join(f[1:], " "), true
+	} else if len(f) > 1 && f[len(f)-1] == "auto" {
+		v, auto = strings.Join(f[:len(f)-1], " "), true
+	}
+	w, h, two := strings.Cut(v, "/")
+	wf, ok := parseRatioNumber(w)
+	if !ok {
 		return 0, false
 	}
 	hf := 1.0
-	if ok {
-		hf, err = strconv.ParseFloat(strings.TrimSpace(h), 64)
-		if err != nil || hf <= 0 {
+	if two {
+		if hf, ok = parseRatioNumber(h); !ok {
 			return 0, false
 		}
 	}
 	// A degenerate ratio, 0 or infinite, behaves as auto (CSS Sizing 4 §4.1, CSS
 	// Values 4 §5.7). The 32-bit limit is this engine's own: a finite ratio
-	// beyond it would turn a size into one no box can have. ParseFloat also takes
-	// "inf" and "nan", which the comparison refuses.
-	if r := wf / hf; r >= 1.0/math.MaxInt32 && r <= math.MaxInt32 {
+	// beyond it would turn a size into one no box can have.
+	if r := wf / hf; !auto && r >= 1.0/math.MaxInt32 && r <= math.MaxInt32 {
 		return r, true
 	}
-	return 0, false
+	return 0, true
+}
+
+// parseRatioNumber parses one side of a <ratio>, a number that is not negative.
+// One too large for a float64 is valid, and infinite; the words "inf" and "nan",
+// which ParseFloat takes, are not numbers in CSS.
+func parseRatioNumber(s string) (float64, bool) {
+	f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	if errors.Is(err, strconv.ErrRange) {
+		return f, f > 0
+	}
+	return f, err == nil && f >= 0 && !math.IsInf(f, 0)
 }

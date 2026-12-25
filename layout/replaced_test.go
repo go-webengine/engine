@@ -218,6 +218,36 @@ func TestReplacedContributionBorderBox(t *testing.T) {
 	assertF(t, "percentage max-width", l.replacedContribution(n, st), 100)
 }
 
+// TestReplacedSizeOfOtherNodes: only a replaced element has a natural size,
+// whatever attributes another node carries.
+func TestReplacedSizeOfOtherNodes(t *testing.T) {
+	root, err := dom.Parse(`<html><body><div width="100" height="50"></div><img width="100" height="50"></body></html>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &layouter{}
+	size := func(what string, n *dom.Node) (w, h float64, ok bool) {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("%s: panic: %v", what, r)
+			}
+		}()
+		return l.replacedSize(n)
+	}
+	if w, h, ok := size("img", firstTag(root, "img")); w != 100 || h != 50 || !ok {
+		t.Errorf("img = %v,%v,%v want 100,50,true", w, h, ok)
+	}
+	for what, n := range map[string]*dom.Node{
+		"no node":          nil,
+		"a text node":      {Type: dom.Text, Tag: "canvas"},
+		"a div with sizes": firstTag(root, "div"),
+	} {
+		if w, h, ok := size(what, n); w != 0 || h != 0 || ok {
+			t.Errorf("%s = %v,%v,%v want 0,0,false", what, w, h, ok)
+		}
+	}
+}
+
 // TestAttributeSizesAreCSSPx: at 2 device px to a CSS px, a natural size read
 // from attributes doubles; one that was loaded is in device px already.
 func TestAttributeSizesAreCSSPx(t *testing.T) {

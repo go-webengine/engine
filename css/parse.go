@@ -1013,8 +1013,6 @@ func (s *Style) apply(d Declaration, emRef float64, parent *Style, vw ...float64
 	case "aspect-ratio":
 		if r, ok := parseAspectRatio(lv); ok {
 			s.AspectRatio = r
-		} else {
-			s.AspectRatio = 0 // "auto" or unparseable: no ratio constraint
 		}
 	case "object-fit":
 		switch lv {
