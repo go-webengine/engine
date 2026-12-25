@@ -27,7 +27,7 @@ them with the commands at the bottom. The measured-vs-Chrome numbers live in
 - **Shrink-to-fit**: a floated, flex or min-content replaced element counts its padding and borders once. So does any other float with an auto width, which was too wide by its padding.
 - **Device scale**: canvas and iframe sizes given by attributes are CSS pixels, and scale with `DeviceScaleFactor`.
 - **Sizes of zero**: `width:0`, `height:0` and `max-width:0` are honoured on a replaced element, which then paints nothing. An inline image used to keep its natural size.
-- **Size attributes** that are not finite, or beyond 32 bits (`width="Inf"`), are ignored.
+- **Size attributes** that are not finite (`width="Inf"`) are ignored. A finite one beyond 32 bits stops there, as the CSS property does; a canvas follows the integer rules above instead.
 - **Negative sizes**, for any box: `width`, `height` and their `min-`/`max-` forms ignore a negative value (`width:-5px`), and a `calc()` with a negative result gives 0. They also ignore `inf` and `nan`, which are not CSS numbers but gave infinite boxes, and stop at 32 bits.
 - **`aspect-ratio`** beyond 32 bits either way, or not finite, is `auto`.
 - **Not done**: the padding and borders of an *inline* replaced element still take no room in the line, and its percentage height is `auto`; so is the percentage height of a replaced element that is itself a grid item or a table cell; a container that shrinks to fit is sized as if a percentage height in it were `auto`; `min-height` and `max-height` do not change the size of a replaced element, except where a flex row stretches it; `aspect-ratio` applies to the content box even with `box-sizing: border-box`; a column flex container does not stretch a replaced element.

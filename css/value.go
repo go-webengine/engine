@@ -2153,8 +2153,9 @@ func parseLength(s string, emRef float64) (Length, bool) {
 // parseSize is parseLength for the box sizes (width, height and their min- and
 // max-), where a negative value is invalid (CSS 2.1 §10.2, §10.4, §10.5, §10.7).
 // ParseFloat also takes "inf" and "nan", which are not CSS numbers: they are
-// invalid too. A finite size beyond 32 bits is brought back to that limit, so
-// layout never multiplies one into an infinity.
+// invalid too. A finite size beyond 32 bits is brought back to that limit,
+// which keeps the products layout takes of one far from the float64 range.
+// Percentages still compound: some thirty nested boxes can reach an infinity.
 func parseSize(s string, emRef float64) (Length, bool) {
 	l, ok := parseLength(s, emRef)
 	if !ok || !(l.Px >= 0 && l.Percent >= 0) || math.IsInf(l.Px+l.Percent, 1) {
