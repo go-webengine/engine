@@ -28,6 +28,8 @@ func TestNegativeZIndexBackdropStaysVisible(t *testing.T) {
 		{"inline", button("position:relative;z-index:0"), 50, 50},
 		{"clipping body", `<style>body{overflow:hidden;height:50px;margin:0}</style>` +
 			`<div style="position:fixed;inset:0;background:#f00;z-index:-1"></div>`, 50, 200},
+		{"clipping body around a context", `<style>body{overflow:hidden;height:50px;margin:0}</style>` +
+			`<main style="isolation:isolate"><div style="position:fixed;inset:0;background:#f00;z-index:-1"></div></main>`, 50, 200},
 		{"clipping context", `<style>body{margin:0;min-height:400px}</style>` +
 			`<div style="opacity:.999;overflow:hidden;width:50px;height:50px">` + back + `</div>`, 150, 80},
 		{"translate zero", wrapped("transform:translate(0,0)"), 50, 50},

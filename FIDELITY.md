@@ -2179,8 +2179,9 @@ Restated against what was actually verified that day:
   `overflow` clip above its context (moving it could crop pixels); a context
   box that clips does not clip a negative child it contains. Not recognised
   as contexts: a flex item under `display: contents`, a shadow host, a
-  standalone `translate`, a `<button>`, and the properties the engine does
-  not parse (`mix-blend-mode`, `contain`, `perspective`).
+  standalone `translate`, a `<button>`, a non-polygon `clip-path`, and the
+  properties the engine does not parse (`mix-blend-mode`, `contain`,
+  `perspective`).
 
 ## Reproduce
 

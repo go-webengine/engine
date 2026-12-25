@@ -96,6 +96,10 @@ func TestNegativeZIndexKeptOnTopWhenMovingCouldCrop(t *testing.T) {
 		{"clip on the context itself", wrap("", "opacity:.5;overflow:hidden"), true},
 		{"clip inside the context", wrap("opacity:.5", "overflow:hidden"), true},
 		{"body clip", `<body style="overflow:hidden"><div style="opacity:.5">` + under + `</div></body>`, true},
+		{"body clip, percent height", `<body style="overflow:hidden;height:100%"><div style="opacity:.5">` + under + `</div></body>`, true},
+		{"body clip, definite height", `<body style="overflow:hidden;height:50px"><div style="opacity:.5">` + under + `</div></body>`, false},
+		{"body clip, nowrap", `<body style="overflow:hidden;white-space:nowrap"><div style="opacity:.5">` + under + `</div></body>`, false},
+		{"html clip, definite height", `<html style="overflow:hidden;height:50px"><body><div style="opacity:.5">` + under + `</div></body></html>`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := listedUnder(t, layoutHTML(t, tc.src, 200)) != nil; got != tc.listed {

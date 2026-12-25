@@ -27,8 +27,8 @@ type posBox struct {
 //  2. every collected out-of-flow (absolute/fixed) box is laid out and placed
 //     against its containing block, then appended to root (so it paints after
 //     in-flow content — an approximate but stable stacking order), sorted by
-//     z-index. A negative z-index box is instead put first among the children
-//     of its stacking context's box (see Box.PaintsBelowContent).
+//     z-index. A negative z-index box is also listed in its stacking context
+//     box's Below, which paints it under that box's content.
 //
 // The initial containing block used for an ABSOLUTE box with no positioned
 // ancestor is the viewport: width viewportW, and — lacking a separate
@@ -103,8 +103,7 @@ func (l *layouter) positioned(root *Box, viewportW, viewportH, total float64) fl
 // paintOrderUnsafe reports whether moving a box's paint into the context around
 // n could lose pixels: a rotate or scale layer captures only its own border box,
 // and an overflow clip on an ancestor of the context would cut a box it does not
-// clip when painted from the root. html and body are left out: their overflow
-// belongs to the viewport.
+// clip when painted from the root (see viewportOverflow for the exception).
 func (l *layouter) paintOrderUnsafe(n *dom.Node) bool {
 	context := false
 	for p := elementParentOf(n); p != nil; p = elementParentOf(p) {
@@ -115,13 +114,21 @@ func (l *layouter) paintOrderUnsafe(n *dom.Node) bool {
 		if st.RotateDeg != 0 || st.HasScale {
 			return true
 		}
-		if context && p.Tag != "html" && p.Tag != "body" &&
+		if context && !viewportOverflow(p, st) &&
 			(st.OverflowX != css.OverflowVisible || st.OverflowY != css.OverflowVisible) {
 			return true
 		}
 		context = context || createsStackingContext(st) || l.isZIndexedItem(p)
 	}
 	return false
+}
+
+// viewportOverflow reports whether p's overflow is left to the viewport: html
+// or body, unless the painter clips its box anyway (a definite height or
+// nowrap, the same condition as paint's clipsContent).
+func viewportOverflow(p *dom.Node, st *css.Style) bool {
+	return (p.Tag == "html" || p.Tag == "body") &&
+		(st.Height.Auto || st.Height.IsPercent) && st.WhiteSpace != css.WSNoWrap
 }
 
 // stackingContextOf returns the box of n's nearest ancestor that establishes a
