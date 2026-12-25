@@ -157,7 +157,7 @@ func substituteVars(value string, props map[string]string, depth int) (string, b
 		abs := i + rel
 		b.WriteString(value[i:abs])
 		open := abs + len("var") // index of '('
-		closeIdx, ok := matchParen(value, open)
+		closeIdx, ok := matchParenQuoted(value, open)
 		if !ok {
 			// Unterminated var( ... : the value is malformed / invalid.
 			return "", false
@@ -229,7 +229,7 @@ func validVars(value string) bool {
 	for i := findVarFunc(value, 0); i >= 0; {
 		args := i + len("var(")
 		if i > closed {
-			end, ok := matchParen(value, args-1)
+			end, ok := matchParenQuoted(value, args-1)
 			if !ok {
 				return false
 			}
@@ -270,19 +270,25 @@ func splitVarArgs(inner string) (name, fallback string, hasFallback bool) {
 // findVarFunc returns the index (relative to from) of the next "var(" token in
 // s at or after from, or -1 if none. A match only counts when the "var" is not
 // preceded by an identifier character, so identifiers ending in "var" (e.g.
-// "sidebar(") do not match.
+// "sidebar(") do not match. Nor does the text of a string, which from must not
+// be inside of.
 func findVarFunc(s string, from int) int {
-	for i := from; ; {
-		j := indexFold(s[i:], "var(")
-		if j < 0 {
-			return -1
+	var quote byte
+	for i := from; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '\\':
+			i++
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case indexFold(s[i:min(i+len("var("), len(s))], "var(") == 0 && (i == 0 || !isIdentChar(s[i-1])):
+			return i
 		}
-		pos := i + j
-		if pos == 0 || !isIdentChar(s[pos-1]) {
-			return pos
-		}
-		i = pos + 1
 	}
+	return -1
 }
 
 // isIdentChar reports whether c can appear inside a CSS identifier (so that a
