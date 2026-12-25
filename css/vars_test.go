@@ -100,6 +100,39 @@ func TestSubstituteVarsUnterminated(t *testing.T) {
 	}
 }
 
+func TestValidVars(t *testing.T) {
+	for value, want := range map[string]bool{
+		"":                              true,
+		"1px":                           true,
+		"var(--a)":                      true,
+		"var( --a )":                    true,
+		"var(--a,)":                     true,
+		"var(--a, 1px) var(--b)":        true,
+		"var(--a, var(--b, var(--c)))":  true,
+		"calc(var(--a) + 1px)":          true,
+		"var(":                          false,
+		"var(--a":                       false,
+		"var(--a, var(--b)":             false,
+		"var(--a) var(--b":              false,
+		"var()":                         false,
+		"var(, 1px)":                    false,
+		"var(a, 1px)":                   false,
+		"var(--a b, 1px)":               false,
+		"var(--a(b), 1px)":              false,
+		"var(var(--a), 1px)":            false,
+		"var(--a, var(b))":              false,
+		"var(--a, var(--b, var(c, 1)))": false,
+		"var(--a) var(b, 1px)":          false,
+	} {
+		if got := validVars(value); got != want {
+			t.Errorf("validVars(%q) = %v, want %v", value, got, want)
+		}
+		if _, ok := resolveDeclValue(value, map[string]string{"--a": "1px", "--b": "1px", "--c": "1px"}); ok != want && value != "calc(var(--a) + 1px)" {
+			t.Errorf("resolveDeclValue(%q) valid = %v, want %v", value, ok, want)
+		}
+	}
+}
+
 func TestSubstituteVarsEmptyCustomProp(t *testing.T) {
 	// A custom property set to empty substitutes nothing (but is still "set", so
 	// the fallback is not used).

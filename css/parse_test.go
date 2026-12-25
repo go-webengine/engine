@@ -814,7 +814,8 @@ func TestApplyAspectRatio(t *testing.T) {
 		{"CSS number forms", 1.5, []string{"+1.5", "15e-1", "15E-1/1", ".15e1", "+.3e+1/2", "01.50"}},
 		{"invalid, so ignored", 2, []string{"not-a-ratio", "-1", "1/-1", "-1/-1", "-1e400", "1/-1e400", "16/", "/9", "1/2/3", "",
 			"nan", "inf", "1/inf", "1/nan", "infinity", "auto auto", "auto -1", "auto / 1", "1 / auto", "1 auto 1", "2 1"}},
-		{"spaces", 1.5, []string{"3 / 2", " 3/2 "}},
+		{"not CSS spaces", 2, []string{"3\u00a0/2", "3/\u20032", "3\v/2", "auto\u00a01/1", "1/1\u00a0auto"}},
+		{"spaces", 1.5, []string{"3 / 2", " 3/2 ", "3\t/\n2\f"}},
 	} {
 		for _, v := range tc.values {
 			apply("2/1")
@@ -828,23 +829,29 @@ func TestApplyAspectRatio(t *testing.T) {
 
 // TestCascadeAspectRatio: an invalid or unsupported aspect-ratio leaves the
 // earlier one, but one that uses var() has already replaced it, so an invalid
-// result is auto.
+// result is auto. A malformed var() is invalid from the start.
 func TestCascadeAspectRatio(t *testing.T) {
 	for value, want := range map[string]float64{
-		"3/2":                3.0 / 2,
-		"auto":               0,
-		"bogus":              2,
-		"calc(16/9)":         2,
-		"calc(16) / 9":       2,
-		"min(1, 3)":          2,
-		"foo(1)":             2,
-		"var(--good)":        3,
-		"var(--w) / 2":       4,
-		"var(--bad)":         0,
-		"var(--none)":        0,
-		"var(--none, 5)":     5,
-		"var(--none, bogus)": 0,
-		"var(--calc)":        0,
+		"3/2":                    3.0 / 2,
+		"auto":                   0,
+		"bogus":                  2,
+		"calc(16/9)":             2,
+		"calc(16) / 9":           2,
+		"min(1, 3)":              2,
+		"foo(1)":                 2,
+		"var(--good)":            3,
+		"var(--w) / 2":           4,
+		"var(--bad)":             0,
+		"var(--none)":            0,
+		"var(--none, 5)":         5,
+		"var(--none, bogus)":     0,
+		"var(--calc)":            0,
+		"var()":                  2,
+		"var(good)":              2,
+		"var(good, 5)":           2,
+		"var(--good, var(bad))":  2,
+		"var(--good good, 5)":    2,
+		"var(--good) var(--none": 2,
 	} {
 		src := `<html><head><style>
 p, p::before { --good:3/1; --w:8; --bad:zzz; --calc:calc(16/9); aspect-ratio:2/1; aspect-ratio:` + value + ` }

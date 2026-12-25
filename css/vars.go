@@ -60,6 +60,9 @@ func resolveDeclValue(value string, props map[string]string) (string, bool) {
 // — a bare word like "Field" or "Mark" is a colour only in that context, and
 // corrupts a font-family name or counter() argument otherwise.
 func resolveDeclValueScheme(prop, value string, props map[string]string, dark bool) (string, bool) {
+	if !validVars(value) {
+		return "", false
+	}
 	if findVarFunc(value, 0) >= 0 {
 		v, ok := substituteVars(value, props, 0)
 		if !ok {
@@ -215,6 +218,31 @@ func resolveOneVar(name, fallback string, hasFallback bool, props map[string]str
 		return strings.TrimSpace(r), true
 	}
 	return "", false
+}
+
+// validVars reports whether every var() in value is well formed: closed, and
+// naming a custom property. One that is not makes the declaration invalid when
+// it is parsed, where one that names an unset property is only found invalid
+// once substituted (CSS Variables 1 §3).
+func validVars(value string) bool {
+	closed := -1 // the end of the outermost var() seen, which closes those inside
+	for i := findVarFunc(value, 0); i >= 0; {
+		args := i + len("var(")
+		if i > closed {
+			end, ok := matchParen(value, args-1)
+			if !ok {
+				return false
+			}
+			closed = end
+		}
+		rest := strings.TrimLeftFunc(value[args:], func(r rune) bool { return r != ',' && r != ')' })
+		name := trimCSSSpace(value[args : len(value)-len(rest)])
+		if !isCustomProperty(name) || strings.ContainsAny(name, cssSpaces+"(") {
+			return false
+		}
+		i = findVarFunc(value, args)
+	}
+	return true
 }
 
 // splitVarArgs splits a var() argument list at its first top-level comma into

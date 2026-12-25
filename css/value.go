@@ -2277,7 +2277,7 @@ func parseAspectRatio(v string) (float64, bool) {
 		return 0, true
 	}
 	auto := false
-	if f := strings.Fields(v); len(f) > 1 && f[0] == "auto" {
+	if f := cssFields(v); len(f) > 1 && f[0] == "auto" {
 		v, auto = strings.Join(f[1:], " "), true
 	} else if len(f) > 1 && f[len(f)-1] == "auto" {
 		v, auto = strings.Join(f[:len(f)-1], " "), true
@@ -2306,7 +2306,7 @@ func parseAspectRatio(v string) (float64, bool) {
 // One too large for a float64 is valid, and infinite. ParseFloat takes more than
 // a CSS number: words, hexadecimal, underscores and a final point.
 func parseRatioNumber(s string) (float64, bool) {
-	s = strings.TrimSpace(s)
+	s = trimCSSSpace(s)
 	if strings.Trim(s, "0123456789+-.e") != "" {
 		return 0, false
 	}

@@ -531,9 +531,10 @@ func computePseudoElement(n *dom.Node, elementStyle Style, rules []Rule, idx *ru
 // resetRatioForVar drops the earlier aspect-ratio before one that uses var() is
 // applied. Whether such a declaration is valid is known only once var() is
 // substituted, when the cascade has already discarded the earlier ones: an
-// invalid one is then `unset`, not ignored.
+// invalid one is then `unset`, not ignored. A malformed var() is invalid from the
+// start, so ignored.
 func resetRatioForVar(st *Style, d Declaration) {
-	if d.Property == "aspect-ratio" && findVarFunc(d.Value, 0) >= 0 {
+	if d.Property == "aspect-ratio" && findVarFunc(d.Value, 0) >= 0 && validVars(d.Value) {
 		st.AspectRatio = 0
 	}
 }

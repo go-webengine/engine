@@ -2222,6 +2222,19 @@ func isCSSSpace(c byte) bool {
 	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
 }
 
+// cssSpaces is CSS whitespace, with the form feed a stylesheet's preprocessing
+// turns into a newline (CSS Syntax 3 §3.3). Unicode's other spaces, which
+// strings.TrimSpace and strings.Fields take, are not.
+const cssSpaces = " \t\n\r\f"
+
+// trimCSSSpace is strings.TrimSpace for CSS whitespace only.
+func trimCSSSpace(s string) string { return strings.Trim(s, cssSpaces) }
+
+// cssFields is strings.Fields for CSS whitespace only.
+func cssFields(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune(cssSpaces, r) })
+}
+
 // fontVariantNumericTags maps each font-variant-numeric keyword to the
 // OpenType GSUB feature tag it requests and to the group it belongs to, per
 // CSS Fonts 4 §6.7 (https://www.w3.org/TR/css-fonts-4/):
