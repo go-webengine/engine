@@ -4,6 +4,7 @@
 package css
 
 import (
+	"math"
 	"slices"
 	"testing"
 )
@@ -729,10 +730,83 @@ func TestApplyProperties(t *testing.T) {
 	apply("unknown-prop", "x", 16)  // unknown ignored
 }
 
+// TestApplyNegativeSizes: a negative size is invalid and leaves the one before
+// it, but the negative result of a calc() is 0 of the same kind.
+func TestApplyNegativeSizes(t *testing.T) {
+	for prop, get := range map[string]func(*Style) Length{
+		"width":      func(s *Style) Length { return s.Width },
+		"min-width":  func(s *Style) Length { return s.MinWidth },
+		"max-width":  func(s *Style) Length { return s.MaxWidth },
+		"height":     func(s *Style) Length { return s.Height },
+		"min-height": func(s *Style) Length { return s.MinHeight },
+		"max-height": func(s *Style) Length { return s.MaxHeight },
+	} {
+		for _, c := range []struct {
+			value string
+			want  Length
+		}{
+			{"-5px", Length{Px: 7}},
+			{"-5%", Length{Px: 7}},
+			{"-1em", Length{Px: 7}},
+			{"nan%", Length{Px: 7}},
+			{"inf%", Length{Px: 7}},
+			{"infpx", Length{Px: 7}},
+			{"infem", Length{Px: 7}},
+			{"-inf%", Length{Px: 7}},
+			{"1e300px", Length{Px: math.MaxInt32}},
+			{"1e300%", Length{Percent: math.MaxInt32, IsPercent: true}},
+			{"calc(5px - 15px) 3px", Length{Px: 7}},
+			{"-5px calc(1px)", Length{Px: 7}},
+			{"calc(1px) -5px", Length{Px: 7}},
+			{"0", Length{}},
+			{"5px", Length{Px: 5}},
+			{"50%", Length{Percent: 0.5, IsPercent: true}},
+			{"auto", Length{Auto: true}},
+			{"calc(5px - 15px)", Length{}},
+			{" CALC(5px - 15px) ", Length{}},
+			{"calc(10% - 40%)", Length{IsPercent: true}},
+			{"calc(15px - 5px)", Length{Px: 10}},
+			{"calc(var(--gap) - 15px)", Length{}},
+		} {
+			s := initialStyle()
+			s.apply(Declaration{Property: prop, Value: "7px"}, 16, nil)
+			if v, ok := resolveDeclValueScheme(prop, c.value, map[string]string{"--gap": "5px"}, false); ok {
+				s.apply(Declaration{Property: prop, Value: v}, 16, nil)
+			}
+			if got := get(&s); got != c.want {
+				t.Errorf("%s: %s = %+v, want %+v", prop, c.value, got, c.want)
+			}
+		}
+	}
+	// A property whose range is not [0,∞] keeps its negative calc().
+	if v, ok := resolveDeclValueScheme("margin-left", "calc(5px - 15px)", nil, false); !ok || v != "-10px" {
+		t.Errorf("margin-left: calc(5px - 15px) = %q, %v, want -10px", v, ok)
+	}
+}
+
+// TestUsableRatio: a ratio is usable when both its terms are positive numbers
+// and their quotient fits layout's arithmetic.
+func TestUsableRatio(t *testing.T) {
+	for _, tc := range []struct {
+		v    string
+		want float64
+		ok   bool
+	}{
+		{"1.5", 1.5, true}, {"16/9", 16.0 / 9, true}, {"3 / 2", 1.5, true},
+		{"0", 0, false}, {"0/2", 0, false}, {"1e999", 0, false},
+		{"2/0", 0, false}, {"1/1e999", 0, false},
+		{"1e300/1e-300", 0, false}, {"1e-300/1", 0, false},
+	} {
+		if r, ok := usableRatio(tc.v); r != tc.want || ok != tc.ok {
+			t.Errorf("usableRatio(%q) = %v, %v, want %v, %v", tc.v, r, ok, tc.want, tc.ok)
+		}
+	}
+}
+
 // TestApplyAspectRatio covers `aspect-ratio`'s own parseAspectRatio grammar:
-// a bare number, a "<W>/<H>" ratio, "auto" and any unparseable value all
-// resetting AspectRatio to 0 (see css.Style.AspectRatio's own doc comment for
-// the confirmed real need — round 86).
+// a bare number, a "<W>/<H>" ratio, the values that mean no ratio, and invalid
+// ones, which leave the earlier declaration alone (see css.Style.AspectRatio's
+// own doc comment for the confirmed real need — round 86).
 func TestApplyAspectRatio(t *testing.T) {
 	s := initialStyle()
 	apply := func(v string) { s.apply(Declaration{Property: "aspect-ratio", Value: v}, 16, nil) }
@@ -745,20 +819,72 @@ func TestApplyAspectRatio(t *testing.T) {
 	if s.AspectRatio != 1.5 {
 		t.Errorf("aspect-ratio bare number = %v, want 1.5", s.AspectRatio)
 	}
-	apply("auto")
-	if s.AspectRatio != 0 {
-		t.Errorf("aspect-ratio auto = %v, want 0 (no ratio)", s.AspectRatio)
-	}
-	// Re-set a real ratio, then confirm each unparseable form resets to 0
-	// rather than leaving the PREVIOUS ratio in effect.
-	for _, bad := range []string{"not-a-ratio", "16/0", "0/9", "-1", "16/"} {
-		apply("2/1")
-		if s.AspectRatio == 0 {
-			t.Fatalf("setup: aspect-ratio 2/1 should have set a non-zero ratio")
+	for _, tc := range []struct {
+		what   string
+		want   float64
+		values []string
+	}{
+		{"no ratio", 0, []string{"auto", "AUTO", "initial", "unset", "revert", "revert-layer"}},
+		{"degenerate, so auto", 0, []string{"0", "16/0", "0/9", "0/0", "1e400", "1/1e400", "1e400/1e400", "1e-400"}},
+		{"beyond 32 bits, so auto", 0, []string{"1e300/1e-300", "1e300", "1e-300", "3e9", "1/3e9"}},
+		{"valid but not modelled", 0, []string{"auto 1/1", "16 / 9 auto", "auto 2"}},
+		{"a function, so ignored", 2, []string{"calc(16 / 9)", "calc(16) / 9", "min(1, 3)", "foo(1)"}},
+		{"not a CSS number", 2, []string{"1_6/9", "1_6", "0x1p4", "0x10", "16.", "16./9", "1/9.", "1.e3", "1.5.2", "e5", "+", "."}},
+		{"CSS number forms", 1.5, []string{"+1.5", "15e-1", "15E-1/1", ".15e1", "+.3e+1/2", "01.50"}},
+		{"invalid, so ignored", 2, []string{"not-a-ratio", "-1", "1/-1", "-1/-1", "-1e400", "1/-1e400", "16/", "/9", "1/2/3", "",
+			"nan", "inf", "1/inf", "1/nan", "infinity", "auto auto", "auto -1", "auto / 1", "1 / auto", "1 auto 1", "2 1"}},
+		{"not CSS spaces", 2, []string{"3\u00a0/2", "3/\u20032", "3\v/2", "auto\u00a01/1", "1/1\u00a0auto"}},
+		{"spaces", 1.5, []string{"3 / 2", " 3/2 ", "3\t/\n2\f"}},
+	} {
+		for _, v := range tc.values {
+			apply("2/1")
+			apply(v)
+			if s.AspectRatio != tc.want {
+				t.Errorf("aspect-ratio 2/1 then %q (%s) = %v, want %v", v, tc.what, s.AspectRatio, tc.want)
+			}
 		}
-		apply(bad)
-		if s.AspectRatio != 0 {
-			t.Errorf("aspect-ratio %q = %v, want 0 (unparseable, must not keep the prior ratio)", bad, s.AspectRatio)
+	}
+}
+
+// TestCascadeAspectRatio: an invalid or unsupported aspect-ratio leaves the
+// earlier one, but one that uses var() has already replaced it, so an invalid
+// result is auto. A malformed var() is invalid from the start.
+func TestCascadeAspectRatio(t *testing.T) {
+	for value, want := range map[string]float64{
+		"3/2":                    3.0 / 2,
+		"auto":                   0,
+		"bogus":                  2,
+		"calc(16/9)":             2,
+		"calc(16) / 9":           2,
+		"min(1, 3)":              2,
+		"foo(1)":                 2,
+		"var(--good)":            3,
+		"var(--w) / 2":           4,
+		"var(--bad)":             0,
+		"var(--none)":            0,
+		"var(--none, 5)":         5,
+		"var(--none, bogus)":     0,
+		"var(--calc)":            0,
+		"var()":                  2,
+		"var(good)":              2,
+		"var(good, 5)":           2,
+		"var(--good, var(bad))":  2,
+		"var(--good good, 5)":    2,
+		"var(--good) var(--none": 2,
+	} {
+		src := `<html><head><style>
+p, p::before { --good:3/1; --w:8; --bad:zzz; --calc:calc(16/9); aspect-ratio:2/1; aspect-ratio:` + value + ` }
+p::before { content:"x" }
+</style></head><body><p>x</p></body></html>`
+		st := styleOf(t, src, "p")
+		if st.AspectRatio != want {
+			t.Errorf("aspect-ratio 2/1 then %q = %v, want %v", value, st.AspectRatio, want)
+		}
+		if st.Before == nil {
+			t.Fatalf("%q: no ::before", value)
+		}
+		if st.Before.AspectRatio != want {
+			t.Errorf("::before: aspect-ratio 2/1 then %q = %v, want %v", value, st.Before.AspectRatio, want)
 		}
 	}
 }

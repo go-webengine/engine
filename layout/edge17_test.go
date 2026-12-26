@@ -3,7 +3,11 @@
 
 package layout
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/go-webengine/engine/css"
+)
 
 func gridByText(g *Box) map[string]*Box {
 	m := map[string]*Box{}
@@ -46,6 +50,19 @@ func TestFlexNegativeMinHeightIgnored(t *testing.T) {
 		`<div style="width:50px;min-height:-5px">A</div></div></body></html>`
 	outer := findBox(layoutHTML(t, src, 300), "div")
 	assertF(t, "negminh.container.H", outer.H, 20)
+}
+
+// The cascade never hands layout a negative height, but a caller that builds
+// its own styles can: such a bound counts as none.
+func TestHeightBoundIgnoresNegative(t *testing.T) {
+	for _, l := range []css.Length{{Px: -5}, {IsPercent: true, Percent: -5}} {
+		if v, ok := heightBound(l, 100); ok || v != 0 {
+			t.Errorf("%+v bounds the height at %v (%v), want no bound", l, v, ok)
+		}
+	}
+	if v, ok := heightBound(css.Length{Px: 5}, 100); !ok || v != 5 {
+		t.Errorf("5px bounds the height at %v (%v), want 5", v, ok)
+	}
 }
 
 func TestFlexBorderBoxMaxHeightClamps(t *testing.T) {

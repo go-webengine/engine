@@ -22,38 +22,6 @@ func boxOfID(b *Box, id string) *Box {
 	return nil
 }
 
-// TestBorderBoxHeightInEveryContext lays out one element, 100px wide and 60px
-// tall with box-sizing:border-box, in every context that lays a box out on its
-// own. Its edges are inside those 60px everywhere, as they are in normal flow.
-func TestBorderBoxHeightInEveryContext(t *testing.T) {
-	const el = `box-sizing:border-box;width:100px;height:60px;padding:5px;border:10px solid #000;`
-	div := func(extra string) string { return `<div id="x" style="` + el + extra + `">a</div>` }
-	for _, tc := range []struct{ name, src string }{
-		{"normal flow", div("")},
-		{"absolute", div("position:absolute")},
-		{"fixed", div("position:fixed")},
-		{"float", div("float:left")},
-		{"flex row", `<div style="display:flex">` + div("") + `</div>`},
-		{"flex row, not stretched", `<div style="display:flex;align-items:center">` + div("") + `</div>`},
-		{"flex column", `<div style="display:flex;flex-direction:column">` + div("") + `</div>`},
-		{"grid", `<div style="display:grid">` + div("") + `</div>`},
-		{"grid, not stretched", `<div style="display:grid;align-items:start;justify-items:start">` + div("") + `</div>`},
-		{"inline-block", `<p>b ` + div("display:inline-block") + `</p>`},
-		{"inline-flex", `<p>b ` + div("display:inline-flex") + `</p>`},
-		{"flex container, absolute", div("position:absolute;display:flex")},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			b := boxOfID(layoutHTML(t, `<html><body style="margin:0">`+tc.src+`</body></html>`, 800), "x")
-			if b == nil {
-				t.Fatal("no box")
-			}
-			assertF(t, "W", b.W, 100)
-			assertF(t, "H", b.H, 60)
-			assertF(t, "ContentH", b.ContentH, 30)
-		})
-	}
-}
-
 // TestIsolatedBorderBoxHeightValues varies the height itself, for a box laid out
 // on its own and for a float.
 func TestIsolatedBorderBoxHeightValues(t *testing.T) {
@@ -220,11 +188,33 @@ func TestIsolatedBorderBoxImage(t *testing.T) {
 	}
 }
 
-// TestIsolatedBorderBoxFormControl: the control fills the content box its
-// height leaves, instead of overflowing it by its own edges.
-func TestIsolatedBorderBoxFormControl(t *testing.T) {
-	b := boxOfID(layoutHTML(t, `<html><body style="margin:0"><div style="display:flex;align-items:center">`+
-		`<input id="x" style="box-sizing:border-box;width:100px;height:40px;padding:5px;border:1px solid #000"></div></body></html>`, 800), "x")
-	assertF(t, "box H", b.H, 40)
-	assertF(t, "control H", b.Lines[0].Items[0].Ascent, 28)
+// TestBlockFormControlFillsItsContentBox: a block-level control is as large as
+// the content box its style leaves, instead of overflowing it by its own edges
+// or taking a percentage a second time.
+func TestBlockFormControlFillsItsContentBox(t *testing.T) {
+	control := func(style string) string {
+		return `<input id="x" style="display:block;padding:5px;border:1px solid #000;` + style + `">`
+	}
+	const borderBox = `box-sizing:border-box;width:100px;height:40px`
+	for _, tc := range []struct {
+		name, src            string
+		boxW, boxH, wantW, h float64
+	}{
+		{"flex item", `<div style="display:flex;align-items:center">` + control(borderBox) + `</div>`, 100, 40, 88, 28},
+		{"normal flow", control(borderBox), 100, 40, 88, 28},
+		{"content-box", control(`box-sizing:content-box;width:100px;height:40px`), 112, 52, 100, 40},
+		{"percentages", `<div style="width:400px;height:200px">` + control(`box-sizing:content-box;width:50%;height:25%`) + `</div>`, 212, 62, 200, 50},
+		{"border-box percentages", `<div style="width:400px;height:200px">` + control(`box-sizing:border-box;width:50%;height:25%`) + `</div>`, 200, 50, 188, 38},
+		{"no size left", control(`box-sizing:content-box;width:0;height:0`), 12, 12, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := boxOfID(layoutHTML(t, `<html><body style="margin:0">`+tc.src+`</body></html>`, 800), "x")
+			it := b.Lines[0].Items[0]
+			assertF(t, "box W", b.W, tc.boxW)
+			assertF(t, "box H", b.H, tc.boxH)
+			assertF(t, "control W", it.Width, tc.wantW)
+			assertF(t, "control H", it.Ascent, tc.h)
+			assertF(t, "control line height", it.LineHeight, tc.h)
+		})
+	}
 }

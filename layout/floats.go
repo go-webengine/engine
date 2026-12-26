@@ -159,7 +159,8 @@ func (l *layouter) placeFloat(parent *Box, node *dom.Node, st *css.Style, cx, cw
 		if avail < 0 {
 			avail = 0
 		}
-		fcw = math.Min(l.preferredWidth(node, st), avail)
+		// preferredWidth is of the border box, avail and fcw of the content one.
+		fcw = math.Min(l.preferredWidth(node, st)-hExtra, avail)
 	} else {
 		fcw = st.Width.Resolve(cw)
 		if st.BoxSizing == css.BorderBox {
@@ -170,13 +171,16 @@ func (l *layouter) placeFloat(parent *Box, node *dom.Node, st *css.Style, cx, cw
 	if fcw < 0 {
 		fcw = 0
 	}
+	// Shrink-to-fit is for a box that is not replaced (CSS 2.1 §10.3.5): a
+	// replaced one keeps its own width in a narrower container (§10.3.6).
+	fcw = l.isolatedWidth(node, st, cw, fcw)
 
 	// Lay the float out in isolation (its own float context, discarded) at a
 	// local origin, with a fixed content width and no outer margins.
 	saved := l.floats
 	l.floats = &floatCtx{}
-	clone := l.contentHeightStyle(blockified(st))
-	clone.Width = css.Length{Px: fcw}
+	clone := *blockified(st)
+	clone.Width = contentWidthLength(st, fcw)
 	clone.MinWidth = css.Length{Auto: true}
 	clone.MaxWidth = css.Length{Auto: true}
 	clone.Float = css.FloatNone
@@ -220,6 +224,9 @@ func (l *layouter) placeFloat(parent *Box, node *dom.Node, st *css.Style, cx, cw
 func (l *layouter) preferredWidth(node *dom.Node, st *css.Style) float64 {
 	bw := st.Border.Widths()
 	edges := bw.Left + bw.Right + st.Padding.Left + st.Padding.Right
+	if w, ok := l.replacedContribution(node, st); ok {
+		return w
+	}
 	// A replaced element (img or inline svg) is sized from its own decoded/
 	// intrinsic size, never by measuring children — checked via isReplacedTag
 	// (not a bare "img" tag check) because an inline <svg> commonly computes

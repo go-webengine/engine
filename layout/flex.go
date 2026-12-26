@@ -30,6 +30,7 @@ type flexItem struct {
 	// an author sets it explicitly. See resolveMainRow's own doc comment for
 	// the confirmed real need this closes.
 	minContent float64
+	lst        *css.Style // row container: st, with the definite height of a stretched item
 	box        *Box
 	cross      float64 // outer cross size after layout
 	crossOff   float64 // column container: the item's cross-axis (x) offset
@@ -166,6 +167,11 @@ func (l *layouter) hasDirectText(node *dom.Node) bool {
 // mainBaseRow returns an item's hypothetical main content size along a row (cw is
 // the container content width, used to resolve percentages).
 func (it *flexItem) mainBaseRow(l *layouter, cw float64) float64 {
+	if it.st.FlexBasis.Auto && it.st.Width.Auto {
+		if iw, ih, ok := l.replacedSize(it.node); ok {
+			return l.autoReplacedWidth(it.lst, iw, ih)
+		}
+	}
 	switch {
 	case !it.st.FlexBasis.Auto:
 		v := it.st.FlexBasis.Resolve(cw)
@@ -261,6 +267,25 @@ func (l *layouter) flexRow(box *Box, items []*flexItem, st *css.Style, cx, cw, t
 	containerH, crossDefinite := l.flexCrossHeight()
 
 	for _, it := range items {
+		it.lst = it.st
+		if crossDefinite && st.FlexWrap == css.FlexNoWrap && it.st.Height.Auto &&
+			it.st.AlignSelf.Resolve(st.AlignItems) == css.AlignStretch {
+			// CSS Flexbox 1 §9.8 item 3: a stretched item in a single-line
+			// container with a definite cross size has a DEFINITE cross
+			// size, the line's (§9.4: the container's inner cross size).
+			// Laying it out at that height lets its own percentage-height
+			// children resolve against it, instead of computing to auto.
+			clone := *it.st
+			clone.Height = css.Length{Px: math.Max(it.clampCrossHeight(containerH, containerH)-it.vMargin-it.vEdges, 0)}
+			clone.BoxSizing = css.ContentBox
+			it.lst = &clone
+		}
+		if iw, ih, ok := l.replacedSize(it.node); ok {
+			// §4.5: the content size of an item with a ratio is the one its
+			// definite cross size gives, and a specified width caps it.
+			it.minContent = min(it.clampMainRow(l.autoReplacedWidth(it.lst, iw, ih), cw),
+				l.isolatedWidth(it.node, it.lst, cw, 0))
+		}
 		it.base = it.clampMainRow(it.mainBaseRow(l, cw), cw)
 	}
 	lines := breakLines(items, cw, mainGap, st.FlexWrap != css.FlexNoWrap)
@@ -272,20 +297,7 @@ func (l *layouter) flexRow(box *Box, items []*flexItem, st *css.Style, cx, cw, t
 		resolveMainRow(line, cw, mainGap)
 		var lineCross float64
 		for _, it := range line {
-			lst := it.st
-			if crossDefinite && st.FlexWrap == css.FlexNoWrap && it.st.Height.Auto &&
-				it.st.AlignSelf.Resolve(st.AlignItems) == css.AlignStretch {
-				// CSS Flexbox 1 §9.8 item 3: a stretched item in a single-line
-				// container with a definite cross size has a DEFINITE cross
-				// size, the line's (§9.4: the container's inner cross size).
-				// Laying it out at that height lets its own percentage-height
-				// children resolve against it, instead of computing to auto.
-				clone := *it.st
-				clone.Height = css.Length{Px: math.Max(it.clampCrossHeight(containerH, containerH)-it.vMargin-it.vEdges, 0)}
-				clone.BoxSizing = css.ContentBox
-				lst = &clone
-			}
-			it.box = l.layoutIsolated(it.node, blockified(lst), it.main)
+			it.box = l.layoutIsolated(it.node, blockified(it.lst), it.main)
 			it.cross = it.clampCrossHeight(it.box.H+it.vMargin, containerH)
 			if it.cross > lineCross {
 				lineCross = it.cross
@@ -532,7 +544,7 @@ func (l *layouter) flexColumn(box *Box, items []*flexItem, st *css.Style, cx, cw
 			natural = it.clampMainRow(natural, cw)
 			crossW = math.Min(math.Max(natural, 0), avail)
 		}
-		it.box = l.layoutIsolated(it.node, blockified(it.st), crossW)
+		it.box = l.layoutIsolated(it.node, blockified(it.st), l.isolatedWidth(it.node, it.st, cw, crossW))
 		outerCrossW := it.box.W + it.hMargin
 		it.crossOff = crossOffset(ai, cw, outerCrossW)
 	}
@@ -570,51 +582,21 @@ func (l *layouter) flexColumn(box *Box, items []*flexItem, st *css.Style, cx, cw
 // zero outer margins. Used by flex/grid/table to size and then translate
 // children.
 //
-// Forcing Width to the full contentW is correct for an ordinary block (an
-// auto width block DOES fill its container), but wrong for a replaced element
-// (img/svg): CSS 2.1 §10.3.2's own rules give width:auto on a replaced
-// element a completely different meaning (the intrinsic size, or a size
-// derived from an explicit height via the intrinsic ratio) that has nothing
-// to do with the available container width. Forcing it here overwrote that
-// meaning before resolvedReplacedSize (contents()'s own isReplacedTag
-// branch) ever got a chance to see the real "auto" — so a bare replaced
-// element used as a flex/grid/table-cell item (no wrapping block) always
-// stretched to fill its item box, distorting its aspect ratio, regardless of
-// this round's own resolvedReplacedSize fix. Found via issue #226 (a real A0
-// poster export where a height-only-styled image, used directly as a grid
-// item, overflowed its 200px track at the source's full 320px width instead
-// of the 80px CSS 2.1 §10.3.2 calls for). Resolving the used size HERE with
-// the ORIGINAL (unmodified) style, then feeding it back in as an explicit
-// px width, keeps every other case (plain blocks, and a replaced element
-// with its own explicit width) byte-identical: resolvedReplacedSize runs
-// twice for the second case (once here, once again inside contents()) but
-// idempotently, since it's a pure function of style + intrinsic size + cw.
+// The box is exactly contentW wide, for a replaced element too, whose width:auto
+// does not mean "fill the container" (CSS 2.1 §10.3.2): the caller resolves it
+// with isolatedWidth, or, for a flex row, as the item's flexed main size. Issue
+// #226 was a grid that did not: an image with only a height, used directly as
+// an item, came out at the source's 320px instead of the 80px of its ratio.
+//
+// The style's box-sizing is kept, since it says what an explicit height means.
 func (l *layouter) layoutIsolated(node *dom.Node, st *css.Style, contentW float64) *Box {
 	if contentW < 0 {
 		contentW = 0
 	}
 	saved := l.floats
 	l.floats = &floatCtx{}
-	clone := l.contentHeightStyle(st)
-	// Only when the ORIGINAL style's width is genuinely auto: some callers
-	// (grid's own itemNaturalWidth, for a non-stretched item) already resolve
-	// an explicit width/percentage against the real containing width THEMSELVES
-	// before calling here, passing the ALREADY-RESOLVED target width as
-	// contentW — for those, contentW is not a containing width to resolve
-	// against a second time, and the original force-to-contentW behaviour
-	// below is exactly right. Only a still-auto width reaches here needing
-	// resolvedReplacedSize's own derivation, and contentW in that case is
-	// genuinely the raw available space (e.g. grid's own spanW passed straight
-	// through for a stretched item, never pre-resolved for one).
-	width := contentW
-	if node.Type == dom.Element && isReplacedTag(node.Tag) && st.Width.Auto {
-		if iw, ih := l.imageSize(node); iw > 0 && ih > 0 {
-			if dw, _ := resolvedReplacedSize(&clone, iw, ih, contentW); dw > 0 {
-				width = dw
-			}
-		}
-	}
-	clone.Width = css.Length{Px: width}
+	clone := *st
+	clone.Width = contentWidthLength(st, contentW)
 	clone.MinWidth = css.Length{Auto: true}
 	clone.MaxWidth = css.Length{Auto: true}
 	clone.Float = css.FloatNone
@@ -670,6 +652,15 @@ func (l *layouter) layoutIsolated(node *dom.Node, st *css.Style, contentW float6
 	return box
 }
 
+// contentWidthLength is the CSS width that gives a box of style st a content
+// box of width w: with box-sizing: border-box it includes the edges.
+func contentWidthLength(st *css.Style, w float64) css.Length {
+	if st.BoxSizing == css.BorderBox {
+		w += horizontalEdges(st)
+	}
+	return css.Length{Px: w}
+}
+
 // layoutNestedInlineFlex lays out a display:inline-flex element as a
 // self-contained nested box for InlineItem.NestedBox (see appendElementInline):
 // shrink-to-fit at its own preferred width, exactly like a width:auto flex
@@ -687,8 +678,7 @@ func (l *layouter) layoutNestedInlineFlex(el *dom.Node, st *css.Style) *Box {
 	clone.Display = css.DisplayFlex
 	// preferredWidth returns an outer (border+padding-inclusive) measurement
 	// — see its own doc comment — while layoutIsolated wants a pure content
-	// width (it lays the node out at BoxSizing:ContentBox), so the edges it
-	// added have to come back off here.
+	// width, so the edges it added have to come back off here.
 	bw := clone.Border.Widths()
 	edges := bw.Left + bw.Right + clone.Padding.Left + clone.Padding.Right
 	w := l.preferredWidth(el, &clone) - edges

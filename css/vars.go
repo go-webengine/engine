@@ -60,6 +60,9 @@ func resolveDeclValue(value string, props map[string]string) (string, bool) {
 // — a bare word like "Field" or "Mark" is a colour only in that context, and
 // corrupts a font-family name or counter() argument otherwise.
 func resolveDeclValueScheme(prop, value string, props map[string]string, dark bool) (string, bool) {
+	if !validVars(value) {
+		return "", false
+	}
 	if findVarFunc(value, 0) >= 0 {
 		v, ok := substituteVars(value, props, 0)
 		if !ok {
@@ -71,10 +74,47 @@ func resolveDeclValueScheme(prop, value string, props map[string]string, dark bo
 	if !ok {
 		return "", false
 	}
+	if isSizeProperty(prop) && isWholeCalc(value) {
+		v = clampNegativeSize(v)
+	}
 	if isColorValuedProperty(prop) {
 		v = expandSystemColors(v)
 	}
 	return resolveLightDark(v, dark)
+}
+
+// isSizeProperty reports whether prop is one of the box sizes, whose range is
+// [0,∞] (CSS 2.1 §10.2, §10.4, §10.5, §10.7).
+func isSizeProperty(prop string) bool {
+	switch prop {
+	case "width", "min-width", "max-width", "height", "min-height", "max-height":
+		return true
+	}
+	return false
+}
+
+// isWholeCalc reports whether value is one calc() call and nothing else.
+func isWholeCalc(value string) bool {
+	value = strings.TrimSpace(value)
+	if findCalcFunc(value, 0) != 0 {
+		return false
+	}
+	end, ok := matchParen(value, len("calc"))
+	return ok && end == len(value)-1
+}
+
+// clampNegativeSize brings the result of a calc() into the range of a size: a
+// negative one is 0, where a negative literal is invalid (CSS Values 4 §10.12).
+// It keeps the kind, since a percentage may turn out to be auto.
+func clampNegativeSize(v string) string {
+	v = strings.TrimSpace(v)
+	switch {
+	case !strings.HasPrefix(v, "-"):
+		return v
+	case strings.HasSuffix(v, "%"):
+		return "0%"
+	}
+	return "0px"
 }
 
 // resolveClipPathValue is resolveDeclValueScheme for `clip-path` specifically:
@@ -126,7 +166,7 @@ func substituteVars(value string, props map[string]string, depth int) (string, b
 		abs := i + rel
 		b.WriteString(value[i:abs])
 		open := abs + len("var") // index of '('
-		closeIdx, ok := matchParen(value, open)
+		closeIdx, ok := matchParenQuoted(value, open)
 		if !ok {
 			// Unterminated var( ... : the value is malformed / invalid.
 			return "", false
@@ -189,6 +229,31 @@ func resolveOneVar(name, fallback string, hasFallback bool, props map[string]str
 	return "", false
 }
 
+// validVars reports whether every var() in value is well formed: closed, and
+// naming a custom property. One that is not makes the declaration invalid when
+// it is parsed, where one that names an unset property is only found invalid
+// once substituted (CSS Variables 1 §3).
+func validVars(value string) bool {
+	closed := -1 // the end of the outermost var() seen, which closes those inside
+	for i := findVarFunc(value, 0); i >= 0; {
+		args := i + len("var(")
+		if i > closed {
+			end, ok := matchParenQuoted(value, args-1)
+			if !ok {
+				return false
+			}
+			closed = end
+		}
+		rest := strings.TrimLeftFunc(value[args:], func(r rune) bool { return r != ',' && r != ')' })
+		name := trimCSSSpace(value[args : len(value)-len(rest)])
+		if !isCustomProperty(name) || strings.ContainsAny(name, cssSpaces+"(") {
+			return false
+		}
+		i = findVarFunc(value, args)
+	}
+	return true
+}
+
 // splitVarArgs splits a var() argument list at its first top-level comma into
 // the custom-property name and the fallback (everything after that comma).
 // Commas nested inside parentheses (e.g. a fallback of rgb(0, 0, 0)) are not
@@ -214,8 +279,18 @@ func splitVarArgs(inner string) (name, fallback string, hasFallback bool) {
 // findVarFunc returns the index (relative to from) of the next "var(" token in
 // s at or after from, or -1 if none. A match only counts when the "var" is not
 // preceded by an identifier character, so identifiers ending in "var" (e.g.
-// "sidebar(") do not match.
+// "sidebar(") do not match. Nor does the text of a string, which from must not
+// be inside of.
 func findVarFunc(s string, from int) int {
+	pos := indexVarFunc(s, from)
+	if pos >= 0 && strings.ContainsAny(s[from:pos], `"'\`) {
+		return indexVarFuncUnquoted(s, from)
+	}
+	return pos
+}
+
+// indexVarFunc is findVarFunc for a text without strings or escapes.
+func indexVarFunc(s string, from int) int {
 	for i := from; ; {
 		j := indexFold(s[i:], "var(")
 		if j < 0 {
@@ -227,6 +302,27 @@ func findVarFunc(s string, from int) int {
 		}
 		i = pos + 1
 	}
+}
+
+// indexVarFuncUnquoted is findVarFunc for a text that may hold strings and
+// escapes, which it reads byte by byte to know where each string ends.
+func indexVarFuncUnquoted(s string, from int) int {
+	var quote byte
+	for i := from; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '\\':
+			i++
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case indexFold(s[i:min(i+len("var("), len(s))], "var(") == 0 && (i == 0 || !isIdentChar(s[i-1])):
+			return i
+		}
+	}
+	return -1
 }
 
 // isIdentChar reports whether c can appear inside a CSS identifier (so that a

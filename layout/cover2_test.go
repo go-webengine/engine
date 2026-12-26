@@ -296,7 +296,8 @@ func TestPreferredWidthImage(t *testing.T) {
 		imgSize: map[*dom.Node][2]float64{}}
 	img := &dom.Node{Type: dom.Element, Tag: "img"}
 	l.imgSize[img] = [2]float64{70, 30}
-	st := &css.Style{}
+	auto := css.Length{Auto: true}
+	st := &css.Style{Width: auto, MinWidth: auto, MaxWidth: auto, Height: auto}
 	if got := l.preferredWidth(img, st); got != 70 {
 		t.Errorf("img preferred = %v want 70", got)
 	}

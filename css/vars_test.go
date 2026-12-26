@@ -100,6 +100,64 @@ func TestSubstituteVarsUnterminated(t *testing.T) {
 	}
 }
 
+func TestValidVars(t *testing.T) {
+	for value, want := range map[string]bool{
+		"":                              true,
+		"1px":                           true,
+		"var(--a)":                      true,
+		"var( --a )":                    true,
+		"var(--a,)":                     true,
+		"var(--a, 1px) var(--b)":        true,
+		"var(--a, var(--b, var(--c)))":  true,
+		"calc(var(--a) + 1px)":          true,
+		"var(":                          false,
+		"var(--a":                       false,
+		"var(--a, var(--b)":             false,
+		"var(--a) var(--b":              false,
+		"var()":                         false,
+		"var(, 1px)":                    false,
+		"var(a, 1px)":                   false,
+		"var(--a b, 1px)":               false,
+		"var(--a(b), 1px)":              false,
+		"var(var(--a), 1px)":            false,
+		"var(--a, var(b))":              false,
+		"var(--a, var(--b, var(c, 1)))": false,
+		"var(--a) var(b, 1px)":          false,
+	} {
+		if got := validVars(value); got != want {
+			t.Errorf("validVars(%q) = %v, want %v", value, got, want)
+		}
+		if _, ok := resolveDeclValue(value, map[string]string{"--a": "1px", "--b": "1px", "--c": "1px"}); ok != want && value != "calc(var(--a) + 1px)" {
+			t.Errorf("resolveDeclValue(%q) valid = %v, want %v", value, ok, want)
+		}
+	}
+}
+
+// TestVarInAString: the text of a string is not a var(), whatever it looks like,
+// and its parentheses close nothing.
+func TestVarInAString(t *testing.T) {
+	props := map[string]string{"--a": "1px"}
+	for value, want := range map[string]string{
+		`"a var(x) b"`:                 `"a var(x) b"`,
+		`'var(--a)' var(--a)`:          `'var(--a)' 1px`,
+		`"it's var(x)" var(--a)`:       `"it's var(x)" 1px`,
+		`"\" var(x)" var(--a)`:         `"\" var(x)" 1px`,
+		`url(a\"b) var(--a)`:           `url(a\"b) 1px`,
+		`var(--a, "var(x)")`:           `1px`,
+		`var(--none, "var(x)")`:        `"var(x)"`,
+		`var(--none, ")") var(--a)`:    `")" 1px`,
+		`var(--none, "(") var(--a)`:    `"(" 1px`,
+		`var(--none, 'a, b') var(--a)`: `'a, b' 1px`,
+	} {
+		if got, ok := resolveDeclValue(value, props); !ok || got != want {
+			t.Errorf("resolveDeclValue(%s) = %s, %v, want %s", value, got, ok, want)
+		}
+	}
+	if got, ok := resolveDeclValue(`var(--a, ")"`, props); ok {
+		t.Errorf("a var() closed only inside a string gave %s", got)
+	}
+}
+
 func TestSubstituteVarsEmptyCustomProp(t *testing.T) {
 	// A custom property set to empty substitutes nothing (but is still "set", so
 	// the fallback is not used).

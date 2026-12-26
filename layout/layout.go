@@ -19,6 +19,9 @@ type layouter struct {
 	m       Measurer
 	imgSize map[*dom.Node][2]float64 // intrinsic sizes for <img>, may be nil
 	floats  *floatCtx
+	// scale is how many px of this layout one CSS px is, for the sizes that
+	// come from HTML attributes and not from the cascade; 0 is 1 (see cssPx).
+	scale float64
 
 	// pseudoNodes caches the synthetic ::before/::after element renderedChildren
 	// builds for a given pseudo-element style (see pseudoElementNode), so
@@ -199,7 +202,15 @@ func LayoutDocument(root *dom.Node, sm css.StyleMap, viewportW float64, m Measur
 // real viewport height to give — the fixed-position CONTAINING BLOCK is the
 // only thing this affects; everything else about layout is unchanged).
 func LayoutDocumentViewport(root *dom.Node, sm css.StyleMap, viewportW, viewportH float64, m Measurer, imgSize map[*dom.Node][2]float64) (*Box, float64) {
-	l := &layouter{sm: sm, m: m, imgSize: imgSize, floats: &floatCtx{}}
+	return LayoutDocumentScaled(root, sm, viewportW, viewportH, 1, m, imgSize)
+}
+
+// LayoutDocumentScaled is LayoutDocumentViewport for a cascade computed in
+// device px, scale of them to a CSS px. The viewport and imgSize are in device
+// px too; scale applies to what layout reads from the document itself, the
+// width and height attributes of a <canvas> or of an image that is not loaded.
+func LayoutDocumentScaled(root *dom.Node, sm css.StyleMap, viewportW, viewportH, scale float64, m Measurer, imgSize map[*dom.Node][2]float64) (*Box, float64) {
+	l := &layouter{sm: sm, m: m, imgSize: imgSize, floats: &floatCtx{}, scale: scale}
 	// The root element's percentage height is relative to the initial
 	// containing block (CSS 2.1 §10.5), which has the viewport's size.
 	l.cbH, l.cbHDefinite = viewportH, viewportH > 0
@@ -296,7 +307,7 @@ func (l *layouter) place(node *dom.Node, st *css.Style, cx, cw float64, b *bfc) 
 	box := &Box{Node: node, Style: st}
 
 	bw := st.Border.Widths()
-	contentW, ml, mr := resolveWidths(st, cw)
+	contentW, ml, mr := resolveWidths(l.blockReplacedStyle(node, st), cw)
 	_ = mr
 	boxLeft := cx + ml
 	contentX := boxLeft + bw.Left + st.Padding.Left
@@ -450,20 +461,19 @@ func firstContentTop(box *Box, fallback float64) float64 {
 // has no block-level children, else a sequence of block boxes with anonymous
 // inline boxes between runs of inline content. Returns the content bottom y.
 func (l *layouter) contents(box *Box, node *dom.Node, st *css.Style, cx, cw, top float64, b *bfc, sep bool) float64 {
-	// A replaced element (img / inline svg) renders at its intrinsic size as an
-	// atomic box, whatever its `display` value — an <svg display:flex> is still an
-	// image, not a flex container over its SVG primitives. This check therefore
-	// precedes the flex/grid/table display dispatch.
-	if node.Type == dom.Element && isReplacedTag(node.Tag) {
-		if w, h := l.imageSize(node); w > 0 && h > 0 {
-			dw, dh := resolvedReplacedSize(st, w, h, cw)
-			b.commit()
-			item := &InlineItem{Image: node, Style: st, ImgW: w, ImgH: h,
-				Width: dw, Ascent: dh, LineHeight: dh, X: cx, Y: b.y}
-			box.Lines = []*LineBox{{X: cx, Y: b.y, W: cw, H: dh, Items: []*InlineItem{item}}}
-			b.y += dh
-			return b.y
-		}
+	// A replaced element (img / inline svg / canvas) is an atomic box, whatever
+	// its `display` value — an <svg display:flex> is still an image, not a flex
+	// container over its SVG primitives. This check therefore precedes the
+	// flex/grid/table display dispatch. It fills the content width: place has
+	// already resolved that from the natural size and the CSS one.
+	if w, h, ok := l.replacedSize(node); ok {
+		dh := l.replacedHeight(w, h, cw)
+		b.commit()
+		item := &InlineItem{Image: node, Style: st, ImgW: w, ImgH: h,
+			Width: cw, Ascent: dh, LineHeight: dh, X: cx, Y: b.y}
+		box.Lines = []*LineBox{{X: cx, Y: b.y, W: cw, H: dh, Items: []*InlineItem{item}}}
+		b.y += dh
+		return b.y
 	}
 
 	// A form control (input/button/select/textarea) is likewise an atomic
@@ -476,7 +486,16 @@ func (l *layouter) contents(box *Box, node *dom.Node, st *css.Style, cx, cw, top
 		if node.Tag == "input" && strings.EqualFold(node.Attr["type"], "hidden") {
 			return b.y
 		}
-		w, h := l.formControlSize(node, st, cw)
+		// place has already worked out the content box of a set width or height:
+		// box-sizing taken off, a percentage resolved against the containing
+		// block. Only an automatic size comes from the control itself.
+		w, h := l.formControlDefaultSize(node, st)
+		if !st.Width.Auto {
+			w = cw
+		}
+		if l.ownHDefinite {
+			h = l.ownH
+		}
 		label := l.buttonLabel(node)
 		var leadingIcon, icon *dom.Node
 		if node.Tag == "button" {
@@ -939,8 +958,7 @@ func widthBound(l css.Length, cw, extra float64, bs css.BoxSizing) (float64, boo
 // basis); contentW is already in content-box terms (resolveWidths' own
 // box-sizing adjustment already applied), so no further box-sizing correction
 // is needed for the aspect-ratio branch. Only width-known/height-auto is
-// resolved — see css.Style.AspectRatio's own doc comment for why the reverse
-// direction isn't attempted.
+// resolved here; autoReplacedWidth has the reverse, for replaced elements.
 //
 // A percentage height resolves against cbH, the containing block's height,
 // when cbDefinite (CSS 2.1 §10.5); otherwise it computes to auto.
@@ -963,24 +981,6 @@ func usedHeight(st *css.Style, bw css.Edges, cw, contentW, cbH float64, cbDefini
 		h = 0
 	}
 	return h, true
-}
-
-// contentHeightStyle returns a copy of st as a content-box style, for a box that
-// is laid out on its own with a content width its caller has already worked out.
-// With box-sizing:border-box a set height includes the padding and the border, so
-// the copy's height is the content height that is left. A percentage without a
-// definite basis computes to auto, whatever the box sizing: it is left as it is.
-//
-// The caller still has to set the copy's width, which is st's own.
-func (l *layouter) contentHeightStyle(st *css.Style) css.Style {
-	clone := *st
-	if st.BoxSizing == css.BorderBox {
-		if h, ok := usedHeight(st, st.Border.Widths(), 0, 0, l.cbH, l.cbHDefinite); ok {
-			clone.Height = css.Length{Px: h}
-		}
-	}
-	clone.BoxSizing = css.ContentBox
-	return clone
 }
 
 // blockified returns st, or a copy that is a block when st says table-cell. A
@@ -1151,8 +1151,7 @@ func (l *layouter) appendElementInline(el *dom.Node, cs *css.Style, items *[]*In
 		// check the tag names directly, which is exactly how <canvas>'s own
 		// addition here was first missed: isReplacedTag said true, but
 		// nothing here asked it.
-		w, h := l.imageSize(el)
-		if w > 0 && h > 0 {
+		if w, h, ok := l.replacedSize(el); ok {
 			dw, dh := resolvedReplacedSize(cs, w, h, cw)
 			sb := 0.0
 			if l.wsEmitted && l.wsPending {
@@ -1879,18 +1878,24 @@ func (l *layouter) buttonIcons(node *dom.Node) (leading, trailing *dom.Node, lw,
 	return
 }
 
+// imageSize returns a replaced element's natural size: the loaded one, else
+// what its width and height attributes say, 0 for a dimension nothing gives.
 func (l *layouter) imageSize(el *dom.Node) (float64, float64) {
+	if el.Tag == "canvas" {
+		// HTML Standard §4.12.5: the natural size is the numeric value of the
+		// attributes, whether or not a script has drawn a bitmap yet.
+		return l.cssPx(float64(dom.CanvasWidth(el))), l.cssPx(float64(dom.CanvasHeight(el)))
+	}
 	if l.imgSize != nil {
 		if wh, ok := l.imgSize[el]; ok {
 			return wh[0], wh[1]
 		}
 	}
 	w, h := attrFloat(el, "width"), attrFloat(el, "height")
-	if el.Tag == "canvas" || el.Tag == "iframe" {
-		// HTML Standard §4.12.5/§4.8.5: a <canvas> OR an <iframe> with no
-		// width/height content attribute defaults to 300x150 CSS pixels —
-		// unlike <img>, which has no intrinsic size at all to fall back to
-		// when nothing is loaded.
+	if el.Tag == "iframe" {
+		// HTML Standard §4.8.5: an <iframe> with no width/height content
+		// attribute defaults to 300x150 CSS pixels — unlike <img>, which has
+		// no intrinsic size at all to fall back to when nothing is loaded.
 		if w <= 0 {
 			w = 300
 		}
@@ -1898,7 +1903,7 @@ func (l *layouter) imageSize(el *dom.Node) (float64, float64) {
 			h = 150
 		}
 	}
-	return w, h
+	return l.cssPx(w), l.cssPx(h)
 }
 
 // resolvedReplacedSize computes a replaced element's (img/svg) DISPLAY size
@@ -1935,35 +1940,39 @@ func (l *layouter) imageSize(el *dom.Node) (float64, float64) {
 // `max-width`'s own containing-block requirement above) — no containing-block
 // HEIGHT is available/meaningful at this call site, unlike width's own `cw`
 // parameter — and `max-height` has no confirmed real caller yet either.
+//
+// The ratio is that of the style's aspect-ratio when it gives one, else the
+// natural one (replacedRatio). An element with a zero natural dimension
+// (`<canvas width="0">`) and no aspect-ratio has no ratio: an auto dimension is then the natural one, whatever the other is.
 func resolvedReplacedSize(st *css.Style, iw, ih, cw float64) (float64, float64) {
-	if st == nil || iw <= 0 || ih <= 0 {
+	if st == nil {
 		return iw, ih
 	}
-	heightExplicit := !st.Height.Auto && !st.Height.IsPercent && st.Height.Px > 0
+	rw, rh, ratio := replacedRatio(st, iw, ih)
+	heightExplicit := explicitPxHeight(st)
 	w := iw
 	switch {
 	case !st.Width.Auto && (!st.Width.IsPercent || cw > 0):
-		if width := st.Width.Resolve(cw); width > 0 {
-			w = width
-		}
-	case st.Width.Auto && heightExplicit:
-		// §10.3.2 rule 2: width auto, height not auto, intrinsic ratio present.
-		w = st.Height.Px * iw / ih
+		w = max(st.Width.Resolve(cw), 0) // `width: 0` is a width too
+	case st.Width.Auto && heightExplicit && ratio:
+		// §10.3.2 rule 2: width auto, height not auto, ratio present.
+		w = st.Height.Px * rw / rh
 	}
 	if !st.MaxWidth.Auto && (!st.MaxWidth.IsPercent || cw > 0) {
-		if maxW := st.MaxWidth.Resolve(cw); maxW > 0 && maxW < w {
-			w = maxW
-		}
+		w = min(w, max(st.MaxWidth.Resolve(cw), 0))
 	}
 	if heightExplicit {
 		return w, st.Height.Px
 	}
-	if w == iw {
-		return iw, ih
+	if !ratio || w == rw && ih == rh {
+		return w, ih // no ratio, or the natural size as it is
 	}
-	return w, ih * w / iw
+	return scaledToWidth(w, rw, rh)
 }
 
+// attrFloat reads a size attribute: 0 when there is none, or when it is not a
+// size. ParseFloat takes "Inf" and "NaN", which would spread to every box
+// around the element, so what no 32-bit integer can hold is not a size either.
 func attrFloat(el *dom.Node, name string) float64 {
 	v, ok := el.Attribute(name)
 	if !ok {
@@ -1971,7 +1980,7 @@ func attrFloat(el *dom.Node, name string) float64 {
 	}
 	v = strings.TrimSuffix(strings.TrimSpace(v), "px")
 	f, err := strconv.ParseFloat(v, 64)
-	if err != nil {
+	if err != nil || !(math.Abs(f) <= math.MaxInt32) {
 		return 0
 	}
 	return f

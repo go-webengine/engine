@@ -132,6 +132,48 @@ func TestDeviceScaleMediaAndScript(t *testing.T) {
 
 // TestDeviceScaleImages: a raster image's intrinsic size is in CSS px, so a
 // 4x4 PNG covers 8x8 device pixels at 2x.
+// TestDeviceScaleAttributeSizes: the width and height attributes of a canvas
+// and of an iframe are CSS px, twice as many device px at a scale of 2. The
+// box after each one shows where it ends.
+func TestDeviceScaleAttributeSizes(t *testing.T) {
+	const after = `<div style="width:4px;height:4px;background:#00f"></div>`
+	for _, c := range []struct {
+		name, html string
+		js         bool
+		w, h       int // device px
+	}{
+		{"canvas", `<canvas width="10" height="6" style="display:block;background:#f00"></canvas>`, false, 20, 12},
+		{"drawn canvas", `<canvas id="c" width="10" height="6" style="display:block"></canvas><script>
+			var x = document.getElementById("c").getContext("2d"); x.fillStyle = "#f00"; x.fillRect(0, 0, 10, 6);</script>`, true, 20, 12},
+		{"default canvas", `<canvas style="display:block;background:#f00"></canvas>`, false, 600, 300},
+		{"iframe", `<iframe width="10" height="6" style="display:block;border:0" srcdoc="<body style='margin:0;background:#f00'></body>"></iframe>`, false, 20, 12},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			img, _ := renderScaled(t, 2, c.js, `<!DOCTYPE html><html><head><style>html,body{margin:0}</style></head><body>`+c.html+after+`</body></html>`, 400, 200)
+			assertPixel(t, img, c.w-2, c.h-2, 255, 0, 0, "last px inside")
+			assertPixel(t, img, c.w+1, c.h-2, 255, 255, 255, "right of it")
+			assertPixel(t, img, 2, c.h+1, 0, 0, 255, "box after it")
+		})
+	}
+}
+
+// TestZeroWidthImagePaintsNothing: an image whose used width is 0 does not
+// fall back to the size of its bitmap.
+func TestZeroWidthImagePaintsNothing(t *testing.T) {
+	const script = `<script>var x = document.getElementById("c").getContext("2d"); x.fillStyle = "#f00"; x.fillRect(0, 0, 10, 6);</script>`
+	for _, display := range []string{"block", "inline"} {
+		img, _ := renderScaled(t, 1, true, `<!DOCTYPE html><html><head><style>html,body{margin:0}</style></head><body>`+
+			`<canvas id="c" width="10" height="6" style="display:`+display+`;width:0;height:6px"></canvas>`+script+`</body></html>`, 50, 50)
+		for y := range 50 {
+			for x := range 50 {
+				if c := img.RGBAAt(x, y); c != (color.RGBA{0xff, 0xff, 0xff, 0xff}) {
+					t.Fatalf("display:%s: pixel (%d,%d) = %v, want nothing drawn", display, x, y, c)
+				}
+			}
+		}
+	}
+}
+
 func TestDeviceScaleImages(t *testing.T) {
 	src := image.NewRGBA(image.Rect(0, 0, 4, 4))
 	for i := 0; i < len(src.Pix); i += 4 {

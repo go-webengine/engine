@@ -667,7 +667,7 @@ func (v *vpainter) image(it *layout.InlineItem, clip image.Rectangle) {
 	}
 	w, h := it.Width, it.LineHeight
 	if w <= 0 || h <= 0 {
-		w, h = float64(sb.Dx()), float64(sb.Dy())
+		return // no area to draw in (`width: 0`), whatever the bitmap's own size
 	}
 	box := Rect{X: it.X, Y: it.Y, W: w, H: h}
 	if !overlaps(box, clip) {
