@@ -65,6 +65,13 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      # Vet type-checks the tests too, so a constant that does not fit a 32-bit
+      # int fails here. The cross-build job covers 64-bit targets only.
+      - name: Vet for a 32-bit target
+        env:
+          GOARCH: "386"
+        run: go vet ./...
+
       # -short skips the live-network TestLiveRender; the offline golden-PNG and
       # data:-URI image paths still run. All pure-logic packages run in full.
       - name: Test
