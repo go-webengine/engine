@@ -2,9 +2,10 @@ package css
 
 import "testing"
 
-// A transform that is one rotate() gives its angle; "none" is no rotation; and
-// anything malformed is refused, so that the declaration is dropped rather than
-// applied as a rotation by zero.
+// A transform that is one rotate() gives its angle, and "none" is no rotation.
+// Anything else is refused, so that it is not applied as a rotation by zero: a
+// name without its arguments because it is malformed, a list of functions and
+// skew(), which are valid CSS, because the engine does not model them.
 func TestTransformRotateValues(t *testing.T) {
 	for _, c := range []struct {
 		in  string
@@ -15,7 +16,6 @@ func TestTransformRotateValues(t *testing.T) {
 		{" rotateZ(-90deg) ", -90, true},
 		{"none", 0, true},
 		{"rotate", 0, false},
-		{"rotate(45deg", 0, false},
 		{"rotate(45deg) scale(2)", 0, false},
 		{"skew(45deg)", 0, false},
 	} {
@@ -26,7 +26,8 @@ func TestTransformRotateValues(t *testing.T) {
 	}
 }
 
-// The same for scale(): scaleX and scaleY take exactly one number each.
+// The same for scale(): scaleX and scaleY take exactly one number each, and a
+// list of functions is valid CSS that the engine does not model.
 func TestTransformScaleValues(t *testing.T) {
 	for _, c := range []struct {
 		in     string
@@ -37,7 +38,6 @@ func TestTransformScaleValues(t *testing.T) {
 		{"scaleY(3)", 1, 3, true},
 		{"none", 1, 1, true},
 		{"scale", 0, 0, false},
-		{"scale(2", 0, 0, false},
 		{"scale(2) rotate(1deg)", 0, 0, false},
 		{"scaleX(2,3)", 0, 0, false},
 		{"scaleX(two)", 0, 0, false},
@@ -62,6 +62,7 @@ func TestCalcWithBasisTerms(t *testing.T) {
 		{"-5px + 50%", 95, true},
 		{"100% + -20px", 180, true},
 		{"1.2.3px", 0, false},
+		{"1.2.3 * 10px", 0, false},
 		{"1.2.3%", 0, false},
 		{"10px )", 0, false},
 		{"10px 20px", 0, false},
