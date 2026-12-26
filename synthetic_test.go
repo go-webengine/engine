@@ -8,6 +8,7 @@ package engine
 import (
 	"context"
 	"testing"
+	"time"
 
 	"image"
 
@@ -242,6 +243,44 @@ func TestKeyDownReachesPageScriptAndReportsPrevented(t *testing.T) {
 	}
 	if !prevented {
 		t.Fatal("KeyDown(Enter): want defaultPrevented=true")
+	}
+	if got := dom.TextContent(findByID(live.Document().Root, "log")); got != "submitted" {
+		t.Fatalf("log = %q, want %q", got, "submitted")
+	}
+}
+
+// TestKeyDownAfterSessionBudgetExpiredStillDispatches pins the contract that
+// Dispatch (via KeyDown here) keeps working no matter how long the session has
+// been idle since open. callSafely refuses to run a script once the budget
+// (JSTimeout) is spent, and live event dispatch goes through it too: without a
+// budget of its own (withEventBudget, js/js.go), an ordinary, finite keydown
+// handler would be killed just because the page had been open longer than
+// JSTimeout.
+func TestKeyDownAfterSessionBudgetExpiredStillDispatches(t *testing.T) {
+	const src = `<html><body><input id="a">
+		<div id="log">none</div>
+		<script>
+			document.getElementById('a').addEventListener('keydown', function(e){
+				if (e.key === 'Enter') {
+					e.preventDefault();
+					document.getElementById('log').textContent = 'submitted';
+				}
+			});
+		</script>
+	</body></html>`
+	e := New()
+	e.JSTimeout = 20 * time.Millisecond
+	live := openFixture(t, e, src, image.Rect(0, 0, 200, 200))
+	a := findByID(live.Document().Root, "a")
+
+	time.Sleep(100 * time.Millisecond)
+
+	prevented, _, _, err := live.KeyDown(context.Background(), a, "Enter")
+	if err != nil {
+		t.Fatalf("KeyDown after budget expired: %v", err)
+	}
+	if !prevented {
+		t.Fatal("KeyDown(Enter) after budget expired: want defaultPrevented=true")
 	}
 	if got := dom.TextContent(findByID(live.Document().Root, "log")); got != "submitted" {
 		t.Fatalf("log = %q, want %q", got, "submitted")

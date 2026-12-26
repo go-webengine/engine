@@ -29,6 +29,12 @@ type Media struct {
 	// font-relative ch unit is the advance of "0" in the element's own font
 	// (see resolveCh); unset, ch is the spec's 0.5em fallback.
 	Advance Advance
+	// ColorScheme is the host's `prefers-color-scheme` answer: "" (the
+	// default), "light" or "dark". "" and "dark" both make the
+	// `prefers-color-scheme` media feature and ColorScheme.UsedDark (via the
+	// preferDark argument callers thread through) report dark, preserving
+	// this engine's original fixed preference; "light" reports light.
+	ColorScheme string
 }
 
 // scale returns m.Scale, with 0 (unset) and negative values meaning 1.
@@ -37,6 +43,12 @@ func (m Media) scale() float64 {
 		return 1
 	}
 	return m.Scale
+}
+
+// prefersDark reports whether m.ColorScheme selects dark: true for "" (the
+// default) and "dark", false for "light".
+func (m Media) prefersDark() bool {
+	return !strings.EqualFold(m.ColorScheme, "light")
 }
 
 // Media types a Media.Type can name. Any other type (speech, tv, …) never
@@ -70,9 +82,11 @@ var mediaTypes = map[string]bool{
 // always, any other type never; then every min-width/max-width feature (colon
 // and Level 4 comparison syntax) must hold against m.Width, and every
 // hover/pointer feature (see inputFeaturesHold) must hold for this engine's
-// one assumed mouse-equipped desktop rendering context; anything else
-// (colour, resolution, truly unknown features) matches optimistically so
-// desktop layout rules are applied.
+// one assumed mouse-equipped desktop rendering context; a prefers-color-scheme
+// feature must match m.ColorScheme (see colorSchemeFeaturesHold) rather than
+// matching optimistically, so the cascade and matchMedia (js/window.go) agree;
+// anything else (resolution, truly unknown features) matches optimistically
+// so desktop layout rules are applied.
 func mediaMatchesOn(cond string, m Media) bool {
 	for _, q := range splitMediaList(cond) {
 		if mediaQueryMatches(q, m) {
@@ -107,7 +121,26 @@ func mediaQueryMatches(q string, m Media) bool {
 		}
 		q = rest
 	}
-	return widthFeaturesHold(q, m.Width) && inputFeaturesHold(q) && resolutionFeaturesHold(q, m.scale())
+	return widthFeaturesHold(q, m.Width) && inputFeaturesHold(q) &&
+		resolutionFeaturesHold(q, m.scale()) && colorSchemeFeaturesHold(q, m.prefersDark())
+}
+
+// mediaColorSchemeRe matches a prefers-color-scheme feature naming light or
+// dark: (prefers-color-scheme: dark), (prefers-color-scheme:light). The
+// `no-preference` keyword Level 4 also allows was dropped from the spec and
+// never matches a real UA, so it is not recognised here either.
+var mediaColorSchemeRe = regexp.MustCompile(`prefers-color-scheme\s*:\s*(light|dark)`)
+
+// colorSchemeFeaturesHold reports whether every prefers-color-scheme feature
+// in q matches prefersDark. A condition naming none holds.
+func colorSchemeFeaturesHold(q string, prefersDark bool) bool {
+	for _, m := range mediaColorSchemeRe.FindAllStringSubmatch(q, -1) {
+		wantsDark := m[1] == "dark"
+		if wantsDark != prefersDark {
+			return false
+		}
+	}
+	return true
 }
 
 var (

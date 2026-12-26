@@ -24,6 +24,7 @@ var uaDescendantRules = ParseStylesheet(
 		// rule targeting its children) is unaffected — this selector simply
 		// never matches one.
 		"details:not([open]) > :not(summary) { display: none }\n" +
+		"dialog:not([open]) { display: none; }\n" +
 		// <input>'s tag-level default (uaDeclarations, above) is the
 		// text-field look; these attribute-selector overrides narrow that
 		// for the subtypes that need something else. A button-like input

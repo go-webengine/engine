@@ -81,6 +81,7 @@ func CascadeMediaContainers(root *dom.Node, m Media, externalSheets []string, co
 	// than re-deriving it per element.
 	quirks := root.Type == dom.Document && root.Quirks
 	scale := m.scale()
+	preferDark := m.prefersDark()
 	// External <link> stylesheets precede in-document <style> rules (they load in
 	// the head), so they take lower precedence at equal specificity.
 	var rules []Rule
@@ -144,17 +145,17 @@ func CascadeMediaContainers(root *dom.Node, m Media, externalSheets []string, co
 		// AMBIENT scope n is being cascaded in (nil outside any shadow tree,
 		// or an OUTER shadow's host when n is itself shadow-tree content),
 		// an entirely different (and, for the host itself, unrelated) binding.
-		st := computeElement(n, parent, rules, idx, hostRules, &counter, containerStack, containers, host, quirks, scale, m.Advance, m.Width)
-		if before, ok := computePseudoElement(n, st, rules, idx, &counter, "before", scale, m.Advance, m.Width); ok {
+		st := computeElement(n, parent, rules, idx, hostRules, &counter, containerStack, containers, host, quirks, scale, m.Advance, m.Width, preferDark)
+		if before, ok := computePseudoElement(n, st, rules, idx, &counter, "before", scale, m.Advance, m.Width, preferDark); ok {
 			st.Before = &before
 		}
-		if after, ok := computePseudoElement(n, st, rules, idx, &counter, "after", scale, m.Advance, m.Width); ok {
+		if after, ok := computePseudoElement(n, st, rules, idx, &counter, "after", scale, m.Advance, m.Width, preferDark); ok {
 			st.After = &after
 		}
 		// A list item's ::marker rules (colour, font, content), if any;
 		// the counters pass (resolveCounters) turns them into its marker.
 		if st.ListItem {
-			if mk, ok := computePseudoElement(n, st, rules, idx, &counter, "marker", scale, m.Advance, m.Width); ok {
+			if mk, ok := computePseudoElement(n, st, rules, idx, &counter, "marker", scale, m.Advance, m.Width, preferDark); ok {
 				st.Marker = &MarkerInfo{Style: &mk}
 			}
 		}
@@ -213,7 +214,7 @@ func CascadeMediaContainers(root *dom.Node, m Media, externalSheets []string, co
 // element is never a member of the shadow tree it hosts). quirks is the
 // document's quirks-mode flag (see dom.Node.Quirks), consulted by
 // uaDeclarations for the handful of UA defaults that differ in quirks mode.
-func computeElement(n *dom.Node, parent Style, rules []Rule, idx *ruleIndex, hostRules []Rule, counter *int, containerStack []containerFrame, containers map[*dom.Node]ContainerSize, host *dom.Node, quirks bool, scale float64, adv Advance, vw float64) Style {
+func computeElement(n *dom.Node, parent Style, rules []Rule, idx *ruleIndex, hostRules []Rule, counter *int, containerStack []containerFrame, containers map[*dom.Node]ContainerSize, host *dom.Node, quirks bool, scale float64, adv Advance, vw float64, preferDark bool) Style {
 	st := inheritFrom(parent)
 	// ownProps tracks whether st.CustomProps is this element's own (already
 	// cloned) map versus the parent's shared one, so we clone at most once.
@@ -343,7 +344,7 @@ func computeElement(n *dom.Node, parent Style, rules []Rule, idx *ruleIndex, hos
 	// it; a var() that cannot resolve (and has no fallback) drops the whole
 	// declaration, leaving the inherited/initial value in place.
 	applyResolved := func(d Declaration, emRef float64) {
-		v, ok := resolveDeclValueScheme(d.Value, st.CustomProps, st.ColorScheme.UsedDark())
+		v, ok := resolveDeclValueScheme(d.Property, d.Value, st.CustomProps, st.ColorScheme.UsedDark(preferDark))
 		if !ok {
 			return
 		}
@@ -389,7 +390,7 @@ func computeElement(n *dom.Node, parent Style, rules []Rule, idx *ruleIndex, hos
 		// this branch): no confirmed trigger puts clip-path on a
 		// pseudo-element.
 		if c.decl.Property == "clip-path" {
-			v, ok := resolveClipPathValue(c.decl.Value, st.CustomProps, st.ColorScheme.UsedDark())
+			v, ok := resolveClipPathValue(c.decl.Value, st.CustomProps, st.ColorScheme.UsedDark(preferDark))
 			if !ok {
 				continue
 			}
@@ -431,7 +432,7 @@ func computeElement(n *dom.Node, parent Style, rules []Rule, idx *ruleIndex, hos
 // either). var()/calc()/light-dark() still resolve, against elementStyle's
 // own already-resolved custom-property map, via the same
 // resolveDeclValueScheme call computeElement's own applyResolved uses.
-func computePseudoElement(n *dom.Node, elementStyle Style, rules []Rule, idx *ruleIndex, counter *int, which string, scale float64, adv Advance, vw float64) (Style, bool) {
+func computePseudoElement(n *dom.Node, elementStyle Style, rules []Rule, idx *ruleIndex, counter *int, which string, scale float64, adv Advance, vw float64, preferDark bool) (Style, bool) {
 	var cands []candidate
 	matchRule := func(r Rule) {
 		spec := -1
@@ -475,7 +476,7 @@ func computePseudoElement(n *dom.Node, elementStyle Style, rules []Rule, idx *ru
 
 	st := inheritFrom(elementStyle)
 	applyResolved := func(d Declaration, emRef float64) {
-		v, ok := resolveDeclValueScheme(d.Value, st.CustomProps, st.ColorScheme.UsedDark())
+		v, ok := resolveDeclValueScheme(d.Property, d.Value, st.CustomProps, st.ColorScheme.UsedDark(preferDark))
 		if !ok {
 			return
 		}

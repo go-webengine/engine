@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -47,13 +48,30 @@ func runJS(t *testing.T, htmlSrc string) (*dom.Node, []string, Result) {
 // only after at least one later event-loop tick, unlike every other fetch
 // in this package (which resolves synchronously, from JS's own
 // perspective). A single runJS/Run pass cannot observe that later tick.
+//
+// A Worker logs from its own goroutine: Options.Log calls never overlap each
+// other, but they do overlap the test. check therefore runs under the lock
+// opt.Log is called under, and may read what opt.Log writes.
 func settleUntil(t *testing.T, root *dom.Node, opt Options, timeout time.Duration, check func() bool) Result {
 	t.Helper()
+	var mu sync.Mutex
+	if log := opt.Log; log != nil {
+		opt.Log = func(s string) {
+			mu.Lock()
+			defer mu.Unlock()
+			log(s)
+		}
+	}
+	checked := func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return check()
+	}
 	sess := Begin(root, opt)
 	defer sess.Close()
 	sess.RunInitial()
 	deadline := time.Now().Add(timeout)
-	for !check() {
+	for !checked() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out after %v waiting for condition", timeout)
 		}
@@ -1020,6 +1038,40 @@ func TestWindowStubs(t *testing.T) {
 		"aliases=truetruetruetruetrue", "dims=1024,768,1024,768,1,0,0,false,[]")
 }
 
+// TestMatchMediaPreferredColorScheme checks Options.PreferredColorScheme
+// overriding matchMedia's `prefers-color-scheme` answer in both directions,
+// and that "" still gives this engine's original fixed dark preference.
+func TestMatchMediaPreferredColorScheme(t *testing.T) {
+	for _, c := range []struct {
+		pref        string
+		dark, light bool
+	}{
+		{"", true, false},
+		{"dark", true, false},
+		{"light", false, true},
+	} {
+		root, err := dom.Parse(page(`
+			console.log('dark='+matchMedia('(prefers-color-scheme: dark)').matches+' light='+matchMedia('(prefers-color-scheme: light)').matches);
+		`))
+		if err != nil {
+			t.Fatalf("parse: %v", err)
+		}
+		var logs []string
+		Run(root, Options{
+			PageURL:              testURL,
+			UserAgent:            "TestUA/1.0",
+			Client:               http.DefaultClient,
+			Timeout:              3 * time.Second,
+			PreferredColorScheme: c.pref,
+			Log:                  func(s string) { logs = append(logs, s) },
+		})
+		want := fmt.Sprintf("dark=%v light=%v", c.dark, c.light)
+		if !has(logs, want) {
+			t.Errorf("PreferredColorScheme=%q: logs = %v, want a line containing %q", c.pref, logs, want)
+		}
+	}
+}
+
 func TestCustomElementsRegistry(t *testing.T) {
 	// A bare reference to `customElements` (no method call needed) previously
 	// threw an uncaught ReferenceError, since the global didn't exist at all —
@@ -1765,9 +1817,10 @@ func TestTimeout(t *testing.T) {
 	if el := time.Since(start); el > 2*time.Second {
 		t.Fatalf("timeout not enforced, took %v", el)
 	}
-	// The infinite script fails; the second is skipped because the budget expired.
-	if res.ScriptsFailed < 1 {
-		t.Fatalf("expected a failed script, got %+v", res)
+	// The infinite script fails; the second is skipped because the budget
+	// expired: it is never started, so it does not count as failed either.
+	if res.ScriptsFailed != 1 {
+		t.Fatalf("expected exactly one failed script, got %+v", res)
 	}
 	if res.ScriptsRun != 0 {
 		t.Fatalf("second script should have been skipped by budget: %+v", res)
@@ -1900,12 +1953,16 @@ func TestResolveURL(t *testing.T) {
 	if _, ok := resolveURL("https://a.com/", "  "); ok {
 		t.Fatal("blank ref should fail")
 	}
-	if _, ok := resolveURL("://bad", "x"); ok {
-		t.Fatal("bad base should fail")
-	}
-	if _, ok := resolveURL("https://a.com/", "ht\ttp://x"); ok {
-		t.Fatal("bad ref should fail")
-	}
+	mustNotPanic(t, "resolveURL bad base", func() {
+		if _, ok := resolveURL("://bad", "x"); ok {
+			t.Fatal("bad base should fail")
+		}
+	})
+	mustNotPanic(t, "resolveURL bad ref", func() {
+		if _, ok := resolveURL("https://a.com/", "ht\ttp://x"); ok {
+			t.Fatal("bad ref should fail")
+		}
+	})
 	got, ok := resolveURL("https://a.com/dir/", "../x")
 	if !ok || got != "https://a.com/x" {
 		t.Fatalf("resolve: %q %v", got, ok)
@@ -2020,9 +2077,11 @@ func TestFetchScriptConnectError(t *testing.T) {
 		Ctx:       context.Background(),
 		UserAgent: "",
 	}}
-	if _, ok := b.fetchScript("http://127.0.0.1:1/x.js"); ok {
-		t.Fatal("connect to closed port should fail")
-	}
+	mustNotPanic(t, "fetchScript", func() {
+		if _, ok := b.fetchScript("http://127.0.0.1:1/x.js"); ok {
+			t.Fatal("connect to closed port should fail")
+		}
+	})
 }
 
 // TestFetchScriptRejectsBodyOverTheLimit mirrors
@@ -2389,4 +2448,50 @@ func TestMutationObserverAttributeFilterImpliesAttributes(t *testing.T) {
 		setTimeout(function(){ console.log('fired='+fired); }, 0);
 	`))
 	mustHave(t, logs, "fired=true")
+}
+
+// TestRunScriptsCOIReloadReplayCapBoundsRepeatedRequest covers
+// maxCOIReloadPasses (js.go): a real page only ever sets coiReloadRequested
+// once (dispatchReloadFetchEvent's own CrossOriginIsolated guard,
+// serviceworker.go), but runScripts' own replay loop must not trust that —
+// it bounds the replay itself. This test drives a script that sets
+// coiReloadRequested true on every pass (via a test-only global installed on
+// sess.b.vm before RunInitialScripts, using the white-box access this
+// same-package test has to Session.b), so an unbounded replay would run
+// forever; a correct cap stops after maxCOIReloadPasses+1 total passes and
+// logs the cap warning.
+func TestRunScriptsCOIReloadReplayCapBoundsRepeatedRequest(t *testing.T) {
+	root, err := dom.Parse(page(`console.log('pass'); __forceCOIReload();`))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	var logs []string
+	sess := Begin(root, Options{
+		PageURL:   testURL,
+		UserAgent: "TestUA/1.0",
+		Client:    http.DefaultClient,
+		Timeout:   3 * time.Second,
+		Log:       func(s string) { logs = append(logs, s) },
+	})
+	defer sess.Close()
+	sess.b.vm.GlobalObject().Set("__forceCOIReload", func() {
+		sess.b.coiReloadRequested = true
+	})
+	sess.RunInitialScripts()
+	res := sess.Result()
+
+	wantPasses := maxCOIReloadPasses + 1
+	gotPasses := 0
+	for _, l := range logs {
+		if strings.Contains(l, "pass") {
+			gotPasses++
+		}
+	}
+	if gotPasses != wantPasses {
+		t.Fatalf("script ran %d pass(es), want %d (maxCOIReloadPasses=%d); logs=%v", gotPasses, wantPasses, maxCOIReloadPasses, logs)
+	}
+	if res.ScriptsRun != wantPasses {
+		t.Fatalf("ScriptsRun=%d, want %d", res.ScriptsRun, wantPasses)
+	}
+	mustHave(t, logs, "coi reload replay cap reached")
 }

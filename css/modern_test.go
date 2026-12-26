@@ -419,13 +419,13 @@ func TestParseColorOKLabOKLCH(t *testing.T) {
 		in   string
 		want Color
 	}{
-		{"oklab(50% 0 0)", Color{99, 99, 99, 255}},  // matches color-mix(in oklab, white, black)
-		{"oklch(50% 0 0)", Color{99, 99, 99, 255}},  // matches color-mix(in oklch, white, black)
+		{"oklab(50% 0 0)", Color{99, 99, 99, 255}}, // matches color-mix(in oklab, white, black)
+		{"oklch(50% 0 0)", Color{99, 99, 99, 255}}, // matches color-mix(in oklch, white, black)
 		{"oklab(100% 0 0)", Color{255, 255, 255, 255}},
 		{"oklab(0% 0 0)", Color{0, 0, 0, 255}},
 		{"oklch(100% 0 0)", Color{255, 255, 255, 255}},
 		{"oklch(0% 0 0)", Color{0, 0, 0, 255}},
-		{"oklab(0.5 0 0)", Color{99, 99, 99, 255}},  // bare number: same scale as the percentage
+		{"oklab(0.5 0 0)", Color{99, 99, 99, 255}}, // bare number: same scale as the percentage
 		{"oklch(0.5 0 0)", Color{99, 99, 99, 255}},
 		{"oklch(50% 0 0 / 0.5)", Color{99, 99, 99, 128}}, // slash alpha
 		{"oklch(50% 0 0 / 50%)", Color{99, 99, 99, 128}}, // percentage alpha
@@ -565,4 +565,47 @@ func findStyleTag(t *testing.T, sm StyleMap, tag string) *Style {
 	}
 	t.Fatalf("no <%s> element", tag)
 	return nil
+}
+
+// A class, ID or attribute selector written AFTER a pseudo-class belongs to the
+// compound, not to the pseudo. hextra's typography is Tailwind's
+// `h1:not(X):where(.dark,.dark *)`; splicing gives `h1:not(X).dark`, whose
+// ".dark" was read as part of the :not() argument, painting every heading of a
+// light page with the dark colour.
+func TestSimpleSelectorAfterPseudoClass(t *testing.T) {
+	css := `
+	.content :where(h1):not(:where(.np,.np *)){color:#0f172a}
+	.content :where(h1):not(:where(.np,.np *)):where(.dark,.dark *){color:#f1f5f9}
+	`
+	for _, tc := range []struct {
+		htmlClass string
+		want      string
+	}{{"light", "#0f172a"}, {"dark", "#f1f5f9"}} {
+		sm := cascadeHTML(t, `<html class="`+tc.htmlClass+`"><head><style>`+css+
+			`</style></head><body><div class="content"><h1 class="title">t</h1></div></body></html>`)
+		want, _ := ParseColor(tc.want)
+		if got := findStyleClass(t, sm, "title").Color; got != want {
+			t.Errorf("html.%s: h1 color = %v, want %v", tc.htmlClass, got, want)
+		}
+	}
+
+	root, _ := dom.Parse(`<p class="a">t</p>`)
+	p := dom.Find(root, "p")
+	for _, sel := range []string{
+		"p:not(.b).c", "p:not(.b)#c", "p:not(.b)[data-c]", "p:first-child.c",
+		"p:nth-child(1).c", "p:not(.b).a.c",
+	} {
+		sels := ParseSelectorList(sel)
+		if len(sels) != 1 {
+			t.Fatalf("%q: parsed to %d selectors, want 1", sel, len(sels))
+		}
+		if sels[0].Matches(p) {
+			t.Errorf("%q matched <p class=a>: the trailing simple selector was dropped", sel)
+		}
+	}
+	for _, sel := range []string{"p:not(.b).a", "p:first-child.a", "p:not(.b)[class]"} {
+		if !ParseSelectorList(sel)[0].Matches(p) {
+			t.Errorf("%q should match <p class=a>", sel)
+		}
+	}
 }

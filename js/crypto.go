@@ -322,3 +322,17 @@ func (b *binder) newUint8Array(data []byte) goja.Value {
 	}
 	return obj
 }
+
+// newUint8ClampedArray is newUint8Array's Uint8ClampedArray twin — the
+// TypedArray kind ImageData.data is specified as (HTML Standard, Canvas 2D
+// §4.12.5.4), needed so a guest that index-sets into it gets the real
+// clamp-to-[0,255] write semantics rather than Uint8Array's wraparound.
+func (b *binder) newUint8ClampedArray(data []byte) goja.Value {
+	ab := b.vm.NewArrayBuffer(append([]byte(nil), data...))
+	ctor := b.vm.GlobalObject().Get("Uint8ClampedArray")
+	obj, err := b.vm.New(ctor, b.vm.ToValue(ab))
+	if err != nil {
+		return goja.Undefined()
+	}
+	return obj
+}

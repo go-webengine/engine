@@ -49,7 +49,7 @@ func workerServer(t *testing.T) *httptest.Server {
 func TestWorkerPostMessageRoundTrip(t *testing.T) {
 	srv := workerServer(t)
 	root, err := dom.Parse(page(`
-		var w = new Worker('`+srv.URL+`/echo.js');
+		var w = new Worker('` + srv.URL + `/echo.js');
 		w.onmessage = function(e) { console.log('main got: ' + e.data); };
 		w.postMessage('ping');
 	`))
@@ -86,7 +86,7 @@ func TestWorkerPostMessagePerPortFIFOOrder(t *testing.T) {
 	defer srv.Close()
 
 	root, err := dom.Parse(page(`
-		var w = new Worker('`+srv.URL+`/order.js');
+		var w = new Worker('` + srv.URL + `/order.js');
 		w.onmessage = function(e) { document.body.setAttribute('data-order', e.data); };
 		w.postMessage('1');
 		w.postMessage('2');
@@ -186,7 +186,7 @@ func TestWorkerAddEventListenerRemoveListenerAndSelfClose(t *testing.T) {
 	defer srv.Close()
 
 	root, err := dom.Parse(page(`
-		var w = new Worker('`+srv.URL+`/listener.js');
+		var w = new Worker('` + srv.URL + `/listener.js');
 		var extra = 0;
 		function extraHandler() { extra++; }
 		w.addEventListener('message', extraHandler);
@@ -222,7 +222,7 @@ func TestWorkerCloneUnsupportedValueFromWorkerLogged(t *testing.T) {
 	defer srv.Close()
 
 	root, err := dom.Parse(page(`
-		var w = new Worker('`+srv.URL+`/w.js');
+		var w = new Worker('` + srv.URL + `/w.js');
 		w.onmessage = function(e) { console.log('main got: ' + e.data); };
 		w.postMessage('go');
 	`))
@@ -1036,7 +1036,7 @@ func TestWorkerWasmInstanceofAndPerformanceNow(t *testing.T) {
 	defer srv.Close()
 
 	root, err := dom.Parse(page(`
-		var w = new Worker('`+srv.URL+`/worker.js');
+		var w = new Worker('` + srv.URL + `/worker.js');
 		w.onmessage = function(e) { document.body.setAttribute('data-reply', e.data); };
 	`))
 	if err != nil {
@@ -1044,7 +1044,9 @@ func TestWorkerWasmInstanceofAndPerformanceNow(t *testing.T) {
 	}
 	var logs []string
 	body := dom.Find(root, "body")
-	res := settleUntil(t, root, Options{PageURL: testURL, UserAgent: "TestUA/1.0", Client: http.DefaultClient, Timeout: 3 * time.Second, Log: func(s string) { logs = append(logs, s) }}, 2*time.Second, func() bool {
+	// The two million iterations take over two seconds under -race on a busy
+	// machine, and the budget is not what this test is about.
+	res := settleUntil(t, root, Options{PageURL: testURL, UserAgent: "TestUA/1.0", Client: http.DefaultClient, Timeout: 60 * time.Second, Log: func(s string) { logs = append(logs, s) }}, 50*time.Second, func() bool {
 		got, _ := body.Attribute("data-reply")
 		return got != ""
 	})
@@ -1265,7 +1267,7 @@ func TestReentrantResumeAfterEventLoopResume(t *testing.T) {
 	defer srv.Close()
 
 	root, err := dom.Parse(page(`
-		var w = new Worker('`+srv.URL+`/worker.js');
+		var w = new Worker('` + srv.URL + `/worker.js');
 		w.onmessage = function(e) { document.body.setAttribute('data-reply', e.data); };
 	`))
 	if err != nil {
@@ -1326,9 +1328,9 @@ func TestWasmModulePostMessageBetweenWorkers(t *testing.T) {
 	defer srv.Close()
 
 	root, err := dom.Parse(page(`
-		var instantiator = new Worker('`+srv.URL+`/instantiator.js');
+		var instantiator = new Worker('` + srv.URL + `/instantiator.js');
 		instantiator.onmessage = function(e) { document.body.setAttribute('data-result', e.data); };
-		var compiler = new Worker('`+srv.URL+`/compiler.js');
+		var compiler = new Worker('` + srv.URL + `/compiler.js');
 		compiler.onmessage = function(e) { instantiator.postMessage(e.data); };
 	`))
 	if err != nil {
@@ -1394,11 +1396,11 @@ func TestWasmModulePostMessageSiblingInstancesAreIndependent(t *testing.T) {
 	defer srv.Close()
 
 	root, err := dom.Parse(page(`
-		var i1 = new Worker('`+srv.URL+`/instantiator.js');
-		var i2 = new Worker('`+srv.URL+`/instantiator.js');
+		var i1 = new Worker('` + srv.URL + `/instantiator.js');
+		var i2 = new Worker('` + srv.URL + `/instantiator.js');
 		i1.onmessage = function(e) { document.body.setAttribute('data-r1', e.data); };
 		i2.onmessage = function(e) { document.body.setAttribute('data-r2', e.data); };
-		var compiler = new Worker('`+srv.URL+`/compiler.js');
+		var compiler = new Worker('` + srv.URL + `/compiler.js');
 		compiler.onmessage = function(e) {
 			i1.postMessage(e.data);
 			i2.postMessage(e.data);
@@ -1599,7 +1601,7 @@ func growViaInstructionModuleBytes() []byte {
 		0x0a, 0x13, 0x01, 0x11, 0x00, // code section: 1 func, bodysize17, 0 locals
 		0x41, 0x01, // i32.const 1
 		0x40, 0x00, // memory.grow 0
-		0x1a,       // drop
+		0x1a,                   // drop
 		0x41, 0xf0, 0xa2, 0x04, // i32.const 70000
 		0x41, 0xcd, 0x00, // i32.const 77
 		0x3a, 0x00, 0x00, // i32.store8 align=0 offset=0

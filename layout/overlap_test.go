@@ -17,7 +17,7 @@ import (
 // line height is 1.0×size.
 type sizeMeasurer struct{}
 
-func (sizeMeasurer) Measure(text string, _ css.FontFamily, sizePx float64, _ int, _ bool) float64 {
+func (sizeMeasurer) Measure(text string, _ css.FontFamily, sizePx float64, _ int, _ bool, _ ...string) float64 {
 	return float64(len([]rune(text))) * 0.5 * sizePx
 }
 func (sizeMeasurer) Metrics(_ css.FontFamily, sizePx float64, _ int, _ bool) (float64, float64) {
