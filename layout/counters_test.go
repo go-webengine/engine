@@ -4,6 +4,7 @@
 package layout
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -58,8 +59,8 @@ func TestAttachMarkerWithoutCountersPass(t *testing.T) {
 		{css.ListString, css.ListOutside, "", 1, "", false},
 		{css.ListNone, css.ListOutside, "", 1, "", false},
 		{css.ListDecimal, css.ListInside, "", 1, "", false},
-		{css.ListDecimal, css.ListOutside, "", 1 << 40, "2147483647.", false},
-		{css.ListDecimal, css.ListOutside, "", -(1 << 40), "-2147483648.", false},
+		{css.ListDecimal, css.ListOutside, "", math.MaxInt, "2147483647.", false},
+		{css.ListDecimal, css.ListOutside, "", math.MinInt, "-2147483648.", false},
 	}
 	for _, c := range cases {
 		st := base
