@@ -1290,7 +1290,12 @@ func (s *Style) apply(d Declaration, emRef float64, parent *Style, vw ...float64
 		} else if n, err := strconv.Atoi(lv); err == nil {
 			s.ZIndex, s.ZIndexAuto = n, false
 		}
+	case "isolation":
+		s.Isolate = lv == "isolate"
+	case "will-change":
+		s.WillChangeContext = strings.Contains(lv, "transform") || strings.Contains(lv, "opacity") || strings.Contains(lv, "filter")
 	case "transform":
+		s.HasTransform = strings.Contains(lv, "(")
 		// This engine has no general CSS transform support (see FIDELITY.md's
 		// Known gaps) — but `translate`/`translateX`/`translateY`,
 		// `rotate`/`rotateZ` and `scale`/`scaleX`/`scaleY`, EACH ONLY on its

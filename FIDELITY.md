@@ -2169,6 +2169,19 @@ Restated against what was actually verified that day:
 - **`sticky` ≈ `relative`, approximate z-index stacking** — the deliberate
   simplifications from Phase 1.8, unchanged.
 - **CLOSED (round 178, 2026-10-22, engine#305) — SVG rasterisation cost scaled with output pixel area and was unbounded.** Deferred twice as a decision needing a human call (capping resolution OR time both change rendering output, not just internal performance — not something to pick unilaterally); asked, and told to cap output resolution. `maxSVGRasterPixels` (`svg.go`) bounds the AREA `svgToBitmap` actually rasterises at once — separate from the pre-existing `maxSVGDim` per-axis clamp, which did nothing for this case (1158×598 is nowhere near either axis's 4096 limit). Past the budget, the SVG rasterises at a reduced resolution (same aspect ratio) and the function's reported display size is UNCHANGED — only the actual bitmap shrinks, the same shape a differently-sized background image or `<img>` already has, so paint's existing `scaleTile`-based upscale (already exercised on every such mismatch) stretches it to full size at paint time with no new paint code. Deliberately NOT applied to the separately exported `RasterizeSVG` (used by `pdfcanvas`/`officecanvas`'s print-quality vector export, #229): that function explicitly promises the exact size asked for, and an export job's own time budget is not a screen render's. The original two real-world triggers (docs.docker.com's `dot-pattern.svg`, foundation.zurb.com) could not be re-measured directly — both pages have since changed and no longer serve the originally-profiled asset — so a synthetic, calibrated repro (20 stacked radial-gradient layers over a 1158×598 viewBox, matching the original's own profiled bottleneck — `rasterx.ColorFuncImage.At`, per-pixel gradient-colour sampling — rather than its path count, confirmed separately NOT to be the cost driver for many-tiny-path SVGs) stands in: `BenchmarkSVGToBitmapGradientHeavy`/`...Uncapped`, committed as a permanent pair, measured ~250ms capped vs ~683ms uncapped (~2.7x) for this repro — bounding worst-case cost rather than eliminating it, since a sufficiently expensive per-pixel SVG could still cost noticeably more than an ordinary icon even at the reduced budget.
+- **CLOSED — a `z-index: -1` backdrop covered its own stacking context.**
+  Out-of-flow boxes were all painted over the in-flow content, so hextra's
+  white navbar backdrop hid the whole navbar. A negative one now paints under
+  the content of its stacking context (CSS 2.1 Appendix E), outside that
+  box's overflow clip. Still approximate: positive z-index boxes are ordered
+  page-wide; a context that is a plain inline element keeps the old order
+  (painted on top), and so does a box under a rotate or scale, or with an
+  `overflow` clip above its context (moving it could crop pixels); a context
+  box that clips does not clip a negative child it contains. Not recognised
+  as contexts: a flex item under `display: contents`, a shadow host, a
+  standalone `translate`, a `<button>`, a non-polygon `clip-path`, and the
+  properties the engine does not parse (`mix-blend-mode`, `contain`,
+  `perspective`).
 
 ## Reproduce
 

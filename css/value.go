@@ -1050,6 +1050,12 @@ type Style struct {
 	ZIndex     int
 	ZIndexAuto bool // true == "auto" (the initial value)
 
+	// HasTransform, Isolate and WillChangeContext record declarations that
+	// establish a stacking context whether or not the engine draws their
+	// effect: any transform other than none, isolation:isolate, and a
+	// will-change naming transform, opacity or filter.
+	HasTransform, Isolate, WillChangeContext bool
+
 	// TranslateX/TranslateY, RotateDeg and HasScale/ScaleX/ScaleY are the
 	// THREE subsets of the `transform` property this engine understands,
 	// EACH ONLY on its own — a value naming any other function (skew,

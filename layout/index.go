@@ -75,6 +75,28 @@ func BuildIndex(root *Box) map[*dom.Node]Rect {
 					}
 					idx[e] = idx[e].union(r)
 				}
+				// An atomic inline-level box (display:inline-flex / inline-block) whose
+				// CONTENT is a real nested Box tree — see InlineItem.NestedBox and
+				// layoutNestedInlineFlex. That subtree is NOT in b.Children, so without
+				// this branch every element inside it gets no index entry at all, and
+				// BuildIndex's callers (getBoundingClientRect / offset* /
+				// getComputedStyle, and the anchor registry that reads this same map)
+				// report them as if they were display:none.
+				//
+				// Confirmed live on the official DSH frontend (task-216): the sidebar's
+				// settings launcher is `<span class="anchor" style="display:inline-flex">
+				// <button class="trigger"><svg/><span>更多</span></button></span>`, and
+				// while the span itself got its 264×32 fragment rect, the trigger
+				// button / its svg / its label all read 0×0. The pixels were correct
+				// the whole time — only the reported geometry was empty, which is
+				// precisely the class of defect a pixel gate cannot see.
+				//
+				// visit is reused (rather than a nested loop) so the subtree is walked
+				// with the same block/fragment attribution rules as any other box, and
+				// its own authoritative block rects are recorded exactly once.
+				if it.NestedBox != nil {
+					visit(it.NestedBox)
+				}
 			}
 		}
 		for _, c := range b.Children {
