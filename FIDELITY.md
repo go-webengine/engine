@@ -20,10 +20,11 @@ them with the commands at the bottom. The measured-vs-Chrome numbers live in
 
 ## 2026-12-26 — `box-sizing: border-box` heights outside normal flow; table cells grow with their content
 
-The height of a `box-sizing: border-box` box includes its borders and padding. That held in normal flow only: a float, an absolutely positioned box, a flex or grid item and a table cell added them a second time. `position:absolute; width:60px; height:60px; border:30px solid; box-sizing:border-box` gave a box 120 pixels high instead of 60.
+The height of a `box-sizing: border-box` box includes its borders and padding. That held in normal flow only: a float, an absolutely positioned box, a flex or grid item, an inline-block, an inline-flex box and a table cell added them a second time. `position:absolute; width:60px; height:60px; border:30px solid; box-sizing:border-box` gave a box 120 pixels high instead of 60.
 
-- **Table cells**: a cell with a `height` smaller than its content used to keep that height, and the content ran over the next row. The row now grows to hold the content (CSS 2.1 §17.5.3), whatever `box-sizing` says.
-- **Limits**: a floated image without a CSS width ignores its CSS height, and its box is too wide by its borders and padding. The height of a form control in percent is resolved against the width of its container.
+- **Table cells**: a cell with a `height` smaller than its content used to keep that height, and the content ran over the next row. The row now grows to hold the content (CSS 2.1 §17.5.3), whatever `box-sizing` says. A `display: table-cell` box that floats, is absolutely positioned or is a flex or grid item is a block (§9.7): it keeps its height and its content overflows.
+- **Percentage heights**: in those same boxes, a `border-box` height in percent of a definite height is now a known height, so `overflow: hidden` clips there.
+- **Limits**: `min-height` and `max-height` only bound the items of a flex row; everywhere else they are ignored. A floated image without a CSS width ignores its CSS height, and its box is too wide by its borders and padding. The height of a form control in percent is resolved against the width of its container.
 
 ## 2026-12-24 — PDF: a large opaque image is stored as JPEG only when that is smaller than storing it without loss
 

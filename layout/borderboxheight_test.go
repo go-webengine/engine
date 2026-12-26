@@ -104,6 +104,41 @@ func TestTableCellHeightIsAMinimum(t *testing.T) {
 	}
 }
 
+// TestTableCellOutsideATableIsABlock: a float, an absolutely positioned box and a
+// flex or grid item computes display:table-cell to block (CSS 2.1 §9.7), so its
+// height is the one that is set and taller content overflows.
+func TestTableCellOutsideATableIsABlock(t *testing.T) {
+	for _, tc := range []struct {
+		name, outer, inner string
+		want               float64
+	}{
+		{"float", "", "float:left;height:30px", 30},
+		{"absolute", "position:relative;height:50px", "position:absolute;height:30px", 30},
+		{"absolute between two insets", "position:relative;height:50px", "position:absolute;top:0;bottom:0", 50},
+		{"flex row", "display:flex;align-items:flex-start", "height:30px", 30},
+		{"flex column", "display:flex;flex-direction:column", "height:30px", 30},
+		{"grid, stretched", "display:grid", "height:30px", 30},
+		{"grid, at its own width", "display:grid;align-items:start;justify-items:start", "height:30px", 30},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := boxOfID(layoutHTML(t, `<html><body style="margin:0"><div style="`+tc.outer+`">`+
+				`<div id="x" style="display:table-cell;`+tc.inner+`"><div style="width:40px;height:80px"></div></div>`+
+				`</div></body></html>`, 800), "x")
+			assertF(t, "H", b.H, tc.want)
+		})
+	}
+}
+
+// TestIsolatedBorderBoxPercentageHeight: a percentage with a definite basis is
+// that share of it, edges included.
+func TestIsolatedBorderBoxPercentageHeight(t *testing.T) {
+	b := boxOfID(layoutHTML(t, `<html><body style="margin:0"><div style="position:relative;height:200px">`+
+		`<div id="x" style="position:absolute;box-sizing:border-box;height:50%;width:60px;border:10px solid #000;overflow:hidden">`+
+		`<div style="height:300px"></div></div></div></body></html>`, 800), "x")
+	assertF(t, "H", b.H, 100)
+	assertF(t, "content H", b.ContentH, 80)
+}
+
 // TestIsolatedBorderBoxPercentageOfAnAutomaticHeight: a percentage without a
 // definite basis is auto, so the edges come on top of the one 20px line.
 func TestIsolatedBorderBoxPercentageOfAnAutomaticHeight(t *testing.T) {

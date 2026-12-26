@@ -175,7 +175,7 @@ func (l *layouter) placeFloat(parent *Box, node *dom.Node, st *css.Style, cx, cw
 	// local origin, with a fixed content width and no outer margins.
 	saved := l.floats
 	l.floats = &floatCtx{}
-	clone := l.contentHeightStyle(st)
+	clone := l.contentHeightStyle(blockified(st))
 	clone.Width = css.Length{Px: fcw}
 	clone.MinWidth = css.Length{Auto: true}
 	clone.MaxWidth = css.Length{Auto: true}

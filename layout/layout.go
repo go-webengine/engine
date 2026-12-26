@@ -983,6 +983,19 @@ func (l *layouter) contentHeightStyle(st *css.Style) css.Style {
 	return clone
 }
 
+// blockified returns st, or a copy that is a block when st says table-cell. A
+// float and an absolutely positioned box compute that display to block (CSS 2.1
+// §9.7), and so does a flex or grid item: none of them is a cell of a table, so
+// none grows with its content past the height that is set.
+func blockified(st *css.Style) *css.Style {
+	if st.Display != css.DisplayTableCell {
+		return st
+	}
+	clone := *st
+	clone.Display = css.DisplayBlock
+	return &clone
+}
+
 // ---- inline collection -----------------------------------------------------
 
 // cw, on every function in this section, is the containing block width a

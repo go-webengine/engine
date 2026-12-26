@@ -405,7 +405,7 @@ func (l *layouter) placeAbsolute(n *dom.Node, st *css.Style, cb cbRect, item out
 		clone.BoxSizing = css.ContentBox
 		lst = &clone
 	}
-	box := l.layoutIsolated(n, lst, contentW)
+	box := l.layoutIsolated(n, blockified(lst), contentW)
 	l.cbH, l.cbHDefinite = savedH, savedDef
 	// Resolve any relative descendants inside this out-of-flow subtree (its own
 	// content box is their containing block) before translating it into place.
