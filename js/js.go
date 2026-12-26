@@ -239,6 +239,9 @@ type binder struct {
 	// mutationObservers holds every live `new MutationObserver(cb)` with an
 	// active observe() call — see mutationobserver.go.
 	mutationObservers []*mutationObserverReg
+	// resizeObservers holds every live `new ResizeObserver(cb)` with at least
+	// one observed target — see resizeobserver.go.
+	resizeObservers []*resizeObserverReg
 	deadman           time.Time
 	// watchdog interrupts the script running when deadman passes. Only a
 	// Session's own binder has one. budgetMu guards deadman and outlivesCtx
