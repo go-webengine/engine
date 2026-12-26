@@ -213,6 +213,11 @@ func paintBoxContent(dst *image.RGBA, pp *painter.PixelPainter, box *layout.Box,
 	// is what confines the sr-only / visually-hidden pattern's overflowing text
 	// to its 1×1 box instead of painting it at full size.
 	inner := descendantClip(clip, box)
+	// Negative z-index children go under this box's own content. Like every
+	// out-of-flow box filed under the root, they skip this box's overflow clip.
+	for _, ch := range box.Below {
+		paintBox(dst, pp, ch, f, imgs, bgImgs, clip)
+	}
 	// 5.5 List-item marker (bullet or ordinal) in the indent left of the content.
 	if !hidden && box.Marker != nil {
 		paintMarker(dst, pp, box.Marker, f, inner)
@@ -232,7 +237,9 @@ func paintBoxContent(dst *image.RGBA, pp *painter.PixelPainter, box *layout.Box,
 	}
 	// 7. Children.
 	for _, ch := range box.Children {
-		paintBox(dst, pp, ch, f, imgs, bgImgs, inner)
+		if !ch.PaintsBelowContent() {
+			paintBox(dst, pp, ch, f, imgs, bgImgs, inner)
+		}
 	}
 }
 
@@ -1627,6 +1634,15 @@ func subtreeExtent(box *layout.Box) image.Rectangle {
 	}
 	for _, ch := range box.Children {
 		r = r.Union(subtreeExtent(ch))
+	}
+	for _, ch := range box.Below {
+		r = r.Union(subtreeExtent(ch))
+	}
+	// An inline-block's box hangs from its line item and can list Below boxes.
+	for _, line := range box.Lines {
+		for _, it := range line.Items {
+			r = r.Union(subtreeExtent(it.NestedBox))
+		}
 	}
 	return r
 }
