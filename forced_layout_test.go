@@ -132,10 +132,14 @@ func TestScrollAndClientSize(t *testing.T) {
 // box, which does not clip: the overflow is that of the element around it, so
 // the text counts towards its scrollWidth as it does with no block sibling.
 func TestScrollWidthOfClippedLooseText(t *testing.T) {
-	got := scriptTitle(t, `<!DOCTYPE html><html><head><style>body{margin:0}</style></head><body>`+
-		`<div id="d" style="white-space:nowrap;width:10px;overflow:hidden;font-size:20px">Short text here<p style="margin:0">a</p></div>`+
-		`<script>document.title=document.getElementById('d').scrollWidth>50</script></body></html>`)
-	if got != "true" {
-		t.Errorf("scrollWidth > 50 is %q, want true", got)
+	width := func(sibling string) string {
+		t.Helper()
+		return scriptTitle(t, `<!DOCTYPE html><html><head><style>body{margin:0}</style></head><body>`+
+			`<div id="d" style="white-space:nowrap;width:10px;overflow:hidden;font-size:20px">Short text here`+sibling+`</div>`+
+			`<script>var w=document.getElementById('d').scrollWidth;document.title=w>50?w:'clipped at '+w</script></body></html>`)
+	}
+	alone, beside := width(""), width(`<p style="margin:0">a</p>`)
+	if strings.HasPrefix(alone, "clipped") || beside != alone {
+		t.Errorf("scrollWidth beside a block is %q, alone %q: want the same, over 50", beside, alone)
 	}
 }

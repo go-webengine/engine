@@ -1745,6 +1745,9 @@ func inheritFrom(parent Style) Style {
 // a box styled s (CSS 2.1 §9.2.1.1): the inherited properties of s, and the
 // initial value of every other one. What s draws or does as a box — its
 // background, shadows, opacity, transform — belongs to that box alone.
+//
+// s must not be nil. The inherited maps and slices are shared with s, not
+// copied: neither style may be modified through them.
 func (s *Style) AnonymousBlock() *Style {
 	a := inheritFrom(*s)
 	a.Display = DisplayBlock
