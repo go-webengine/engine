@@ -224,7 +224,9 @@ func (l *layouter) placeFloat(parent *Box, node *dom.Node, st *css.Style, cx, cw
 func (l *layouter) preferredWidth(node *dom.Node, st *css.Style) float64 {
 	bw := st.Border.Widths()
 	edges := bw.Left + bw.Right + st.Padding.Left + st.Padding.Right
-	w := l.replacedContribution(node, st)
+	if w, ok := l.replacedContribution(node, st); ok {
+		return w
+	}
 	// A replaced element (img or inline svg) is sized from its own decoded/
 	// intrinsic size, never by measuring children — checked via isReplacedTag
 	// (not a bare "img" tag check) because an inline <svg> commonly computes
@@ -240,6 +242,7 @@ func (l *layouter) preferredWidth(node *dom.Node, st *css.Style) float64 {
 	// zero-width flex item, so the version-badge sibling that should have sat
 	// to its right rendered overlapping it at the container's left edge.
 	if node.Type == dom.Element && isReplacedTag(node.Tag) {
+		w, _ := l.imageSize(node)
 		return w + edges
 	}
 	// A form control (input/button/select/textarea) is an atomic box sized by

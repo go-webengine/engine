@@ -48,13 +48,22 @@ func (l *layouter) autoReplacedWidth(st *css.Style, iw, ih float64) float64 {
 // replaced element of natural size iw x ih: the aspect-ratio of its style, else
 // its natural one, if it has one (CSS Sizing 4, aspect-ratio).
 func replacedRatio(st *css.Style, iw, ih float64) (rw, rh float64, ok bool) {
-	if st != nil && st.AspectRatio > 0 {
+	if st == nil || iw <= 0 || ih <= 0 {
+		return styleRatio(st, iw, ih) // no ratio of its own
+	}
+	if st.AspectRatio > 0 {
 		return st.AspectRatio, 1, true
 	}
-	if st == nil || iw <= 0 || ih <= 0 {
-		return iw, ih, false // no style to size it with, or no ratio of its own
-	}
 	return iw, ih, true
+}
+
+// styleRatio is replacedRatio for an element with no natural ratio: the
+// aspect-ratio of its style, if it has a style and that has one.
+func styleRatio(st *css.Style, iw, ih float64) (rw, rh float64, ok bool) {
+	if st == nil || !(st.AspectRatio > 0) {
+		return iw, ih, false
+	}
+	return st.AspectRatio, 1, true
 }
 
 // scaledToWidth is the size iw x ih scaled to the width w, its ratio kept. The
@@ -123,10 +132,11 @@ func (l *layouter) replacedHeight(iw, ih, w float64) float64 {
 }
 
 // replacedContribution is the max-content and min-content width of a replaced
-// element's content box: it has no line to break. It is 0 for any other node. A
-// percentage has nothing to be a percentage of here (l.cbH is not yet that of
-// node's containing block): a size is then auto, and a bound does not apply.
-func (l *layouter) replacedContribution(node *dom.Node, st *css.Style) float64 {
+// element's border box: it has no line to break. ok is false for a node that
+// replacedSize does not size. A percentage has nothing to be a percentage of
+// here (l.cbH is not yet that of node's containing block): a size is then auto,
+// and a bound does not apply.
+func (l *layouter) replacedContribution(node *dom.Node, st *css.Style) (w float64, ok bool) {
 	if _, _, ok := l.replacedSize(node); ok {
 		c := *st
 		for _, p := range []*css.Length{&c.Width, &c.MinWidth, &c.MaxWidth, &c.Height} {
@@ -134,9 +144,9 @@ func (l *layouter) replacedContribution(node *dom.Node, st *css.Style) float64 {
 				*p = css.Length{Auto: true}
 			}
 		}
-		return l.isolatedWidth(node, &c, 0, 0)
+		return l.isolatedWidth(node, &c, 0, 0) + horizontalEdges(st), true
 	}
-	return 0
+	return 0, false
 }
 
 func horizontalEdges(st *css.Style) float64 {

@@ -205,7 +205,6 @@ func TestReplacedContributionBorderBox(t *testing.T) {
 		MaxWidth: css.Length{Auto: true}, Padding: css.Edges{Left: 10, Right: 10}}
 	check := func(what string, want float64) {
 		t.Helper()
-		assertF(t, what+": content box", l.replacedContribution(n, st), want-20)
 		assertF(t, what+": max-content", l.preferredWidth(n, st), want)
 		assertF(t, what+": min-content", l.minContentWidth(n, st), want)
 	}
@@ -223,7 +222,27 @@ func TestReplacedContributionBorderBox(t *testing.T) {
 	st.MaxWidth = css.Length{Px: 50, IsPercent: true}
 	check("percentage max-width", 100)
 	// Another node contributes nothing as a replaced element.
-	assertF(t, "body", l.replacedContribution(firstTag(root, "body"), st), 0)
+	if w, ok := l.replacedContribution(firstTag(root, "body"), st); w != 0 || ok {
+		t.Errorf("body: got %v, %v, want 0, false", w, ok)
+	}
+}
+
+// TestUnsizedImageContribution: an image that is not loaded and gives only its
+// width is not laid out as a replaced element, but still asks for that width.
+func TestUnsizedImageContribution(t *testing.T) {
+	root, err := dom.Parse(`<html><body><img width="100"></body></html>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := firstTag(root, "img")
+	l := &layouter{}
+	st := &css.Style{Width: css.Length{Auto: true}, Height: css.Length{Auto: true},
+		MaxWidth: css.Length{Auto: true}, Padding: css.Edges{Left: 10, Right: 10}}
+	if w, ok := l.replacedContribution(n, st); w != 0 || ok {
+		t.Errorf("got %v, %v, want 0, false", w, ok)
+	}
+	assertF(t, "max-content", l.preferredWidth(n, st), 120)
+	assertF(t, "min-content", l.minContentWidth(n, st), 120)
 }
 
 // TestReplacedRatio: the aspect-ratio of the style comes first, and there is no
@@ -565,9 +584,17 @@ func TestReplacedContributionOfAPercentageHeight(t *testing.T) {
 	}
 	l := &layouter{cbH: 800, cbHDefinite: true}
 	st := &css.Style{Width: css.Length{Auto: true}, MaxWidth: css.Length{Auto: true}, Height: css.Length{Px: 50, IsPercent: true}}
-	assertF(t, "percentage", l.replacedContribution(firstTag(root, "canvas"), st), 100)
+	check := func(what string, want float64) {
+		t.Helper()
+		w, ok := l.replacedContribution(firstTag(root, "canvas"), st)
+		if !ok {
+			t.Errorf("%s: a canvas is not sized as a replaced element", what)
+		}
+		assertF(t, what, w, want)
+	}
+	check("percentage", 100)
 	st.Height = css.Length{Px: 100}
-	assertF(t, "px", l.replacedContribution(firstTag(root, "canvas"), st), 200)
+	check("px", 200)
 }
 
 // TestFloatedReplacedWiderThanItsContainer: a replaced float has its own width
