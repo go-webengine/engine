@@ -361,7 +361,11 @@ func (l *layouter) place(node *dom.Node, st *css.Style, cx, cw float64, b *bfc) 
 			}
 		}
 		// An explicit height fixes the content box height; taller content
-		// overflows (overflow:visible) rather than growing the box.
+		// overflows (overflow:visible) rather than growing the box — except in a
+		// table cell, whose height is a minimum (CSS 2.1 §17.5.3).
+		if st.Display == css.DisplayTableCell {
+			h = math.Max(h, contentBottom-contentTopY)
+		}
 		contentBottom = contentTopY + h
 		b.y = contentBottom
 	}
@@ -958,6 +962,24 @@ func usedHeight(st *css.Style, bw css.Edges, cw, contentW, cbH float64, cbDefini
 		h = 0
 	}
 	return h, true
+}
+
+// contentHeightStyle returns a copy of st as a content-box style, for a box that
+// is laid out on its own with a content width its caller has already worked out.
+// With box-sizing:border-box a set height includes the padding and the border, so
+// the copy's height is the content height that is left. A percentage without a
+// definite basis computes to auto, whatever the box sizing: it is left as it is.
+//
+// The caller still has to set the copy's width, which is st's own.
+func (l *layouter) contentHeightStyle(st *css.Style) css.Style {
+	clone := *st
+	if st.BoxSizing == css.BorderBox {
+		if h, ok := usedHeight(st, st.Border.Widths(), 0, 0, l.cbH, l.cbHDefinite); ok {
+			clone.Height = css.Length{Px: h}
+		}
+	}
+	clone.BoxSizing = css.ContentBox
+	return clone
 }
 
 // ---- inline collection -----------------------------------------------------

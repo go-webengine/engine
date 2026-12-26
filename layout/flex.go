@@ -595,8 +595,7 @@ func (l *layouter) layoutIsolated(node *dom.Node, st *css.Style, contentW float6
 	}
 	saved := l.floats
 	l.floats = &floatCtx{}
-	clone := *st
-	clone.Width = css.Length{Px: contentW}
+	clone := l.contentHeightStyle(st)
 	// Only when the ORIGINAL style's width is genuinely auto: some callers
 	// (grid's own itemNaturalWidth, for a non-stretched item) already resolve
 	// an explicit width/percentage against the real containing width THEMSELVES
@@ -607,16 +606,17 @@ func (l *layouter) layoutIsolated(node *dom.Node, st *css.Style, contentW float6
 	// resolvedReplacedSize's own derivation, and contentW in that case is
 	// genuinely the raw available space (e.g. grid's own spanW passed straight
 	// through for a stretched item, never pre-resolved for one).
+	width := contentW
 	if node.Type == dom.Element && isReplacedTag(node.Tag) && st.Width.Auto {
 		if iw, ih := l.imageSize(node); iw > 0 && ih > 0 {
-			if dw, _ := resolvedReplacedSize(st, iw, ih, contentW); dw > 0 {
-				clone.Width = css.Length{Px: dw}
+			if dw, _ := resolvedReplacedSize(&clone, iw, ih, contentW); dw > 0 {
+				width = dw
 			}
 		}
 	}
+	clone.Width = css.Length{Px: width}
 	clone.MinWidth = css.Length{Auto: true}
 	clone.MaxWidth = css.Length{Auto: true}
-	clone.BoxSizing = css.ContentBox
 	clone.Float = css.FloatNone
 	clone.Margin = css.Edges{}
 	clone.MarginLeftAuto, clone.MarginRightAuto = false, false
