@@ -362,7 +362,8 @@ func (l *layouter) place(node *dom.Node, st *css.Style, cx, cw float64, b *bfc) 
 		}
 		// An explicit height fixes the content box height; taller content
 		// overflows (overflow:visible) rather than growing the box — except in a
-		// table cell, whose height is a minimum (CSS 2.1 §17.5.3).
+		// table cell: its row is at least as tall as the content of each of its
+		// cells requires, whatever their height (CSS 2.1 §17.5.3).
 		if st.Display == css.DisplayTableCell {
 			h = math.Max(h, contentBottom-contentTopY)
 		}
