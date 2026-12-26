@@ -15,6 +15,8 @@ func TestCanvasDimParsing(t *testing.T) {
 		want int
 	}{
 		{"4", 4},
+		{"9", 9},
+		{"1234567890", 1234567890},
 		{"4px", 4},
 		{"4.9", 4},
 		{"4 5", 4},

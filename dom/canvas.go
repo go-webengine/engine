@@ -10,9 +10,10 @@ import (
 
 // CanvasWidth and CanvasHeight are the numeric values of a <canvas>'s width
 // and height content attributes: the attribute if it parses as a non-negative
-// integer, else the HTML Standard's own 300x150 default (§4.12.5). They are
-// what the IDL getters return, the size of the bitmap, and the element's
-// natural size in layout.
+// integer, else the HTML Standard's own 300x150 default (§4.12.5). Layout
+// takes the element's natural size from them. The script side sizes the bitmap
+// and answers the IDL getters with its own copy of this reading, in package
+// js, where a test holds the two equal.
 func CanvasWidth(n *Node) int  { return canvasDim(n, "width", 300) }
 func CanvasHeight(n *Node) int { return canvasDim(n, "height", 150) }
 
