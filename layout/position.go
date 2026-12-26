@@ -27,7 +27,8 @@ type posBox struct {
 //  2. every collected out-of-flow (absolute/fixed) box is laid out and placed
 //     against its containing block, then appended to root (so it paints after
 //     in-flow content — an approximate but stable stacking order), sorted by
-//     z-index.
+//     z-index. A negative z-index box is also listed in its stacking context
+//     box's Below, which paints it under that box's content.
 //
 // The initial containing block used for an ABSOLUTE box with no positioned
 // ancestor is the viewport: width viewportW, and — lacking a separate
@@ -78,6 +79,16 @@ func (l *layouter) positioned(root *Box, viewportW, viewportH, total float64) fl
 	})
 	for _, p := range placed {
 		root.Children = append(root.Children, p.box)
+		// A negative z-index box paints below the in-flow content of its
+		// stacking context (CSS 2.1 Appendix E, step 3), not on top of the page.
+		var sc *Box
+		if p.z < 0 {
+			sc = l.stackingContextOf(p.box.Node, nb, root)
+		}
+		if sc != nil {
+			p.box.BelowContent = true
+			sc.Below = append(sc.Below, p.box)
+		}
 		// Absolutely-positioned content is part of the scrollable page; fixed
 		// content is anchored to the viewport and never grows the page.
 		if p.box.Position == css.PositionAbsolute {
@@ -89,6 +100,110 @@ func (l *layouter) positioned(root *Box, viewportW, viewportH, total float64) fl
 	return total
 }
 
+// paintOrderUnsafe reports whether moving a box's paint into the context around
+// n could lose pixels: a rotate or scale layer captures only its own border box,
+// and an overflow clip on an ancestor of the context would cut a box it does not
+// clip when painted from the root (html and body only clip as viewportBoxClips says).
+func (l *layouter) paintOrderUnsafe(n *dom.Node) bool {
+	context := false
+	for p := elementParentOf(n); p != nil; p = elementParentOf(p) {
+		st := l.sm[p]
+		if st == nil {
+			continue
+		}
+		if st.RotateDeg != 0 || st.HasScale {
+			return true
+		}
+		if context && p.Tag != "html" && p.Tag != "body" &&
+			(st.OverflowX != css.OverflowVisible || st.OverflowY != css.OverflowVisible) {
+			return true
+		}
+		if context && viewportBoxClips(p, st) {
+			return true
+		}
+		context = context || createsStackingContext(st) || l.isZIndexedItem(p)
+	}
+	return false
+}
+
+// viewportBoxClips reports whether p is html or body and the painter clips its
+// box anyway: a clipping overflow with a definite height or nowrap, the same
+// condition as paint's clipsContent. Otherwise their overflow is the viewport's.
+func viewportBoxClips(p *dom.Node, st *css.Style) bool {
+	return (p.Tag == "html" || p.Tag == "body") &&
+		(st.OverflowX.Clips() || st.OverflowY.Clips()) &&
+		((!st.Height.Auto && !st.Height.IsPercent) || st.WhiteSpace == css.WSNoWrap)
+}
+
+// stackingContextOf returns the box of n's nearest ancestor that establishes a
+// stacking context, or the root context's box when there is none. It returns
+// nil, keeping the on-top paint order, when that ancestor has no box (a plain
+// inline element) or when paintOrderUnsafe.
+func (l *layouter) stackingContextOf(n *dom.Node, nb map[*dom.Node]*Box, root *Box) *Box {
+	if l.paintOrderUnsafe(n) {
+		return nil
+	}
+	for p := elementParentOf(n); p != nil; p = elementParentOf(p) {
+		b := nb[p]
+		if b != nil && createsStackingContext(l.sm[p]) {
+			return b
+		}
+		// A context with no box must not hand n to a context further out.
+		if b == nil && createsStackingContext(l.sm[p]) {
+			return nil
+		}
+		if l.isZIndexedItem(p) {
+			return b
+		}
+	}
+	// When <html> has no background, <body>'s is the canvas background (CSS
+	// Backgrounds 3 §2.11.2) and lies under every z-index, so the root
+	// context's negative boxes go inside body's box, above it.
+	if root.Style != nil && root.Style.Background.A == 0 {
+		for _, ch := range root.Children {
+			if ch.Node != nil && ch.Node.Tag == "body" {
+				return ch
+			}
+		}
+	}
+	return root
+}
+
+// isZIndexedItem reports whether n is a flex or grid item with a z-index,
+// which establishes a stacking context even when not positioned.
+func (l *layouter) isZIndexedItem(n *dom.Node) bool {
+	st, parent := l.sm[n], l.sm[elementParentOf(n)]
+	if st == nil || st.ZIndexAuto || parent == nil {
+		return false
+	}
+	switch parent.Display {
+	case css.DisplayFlex, css.DisplayInlineFlex, css.DisplayGrid:
+		return true
+	}
+	return false
+}
+
+// createsStackingContext reports whether an element with style st establishes a
+// stacking context, over the properties the engine parses.
+func createsStackingContext(st *css.Style) bool {
+	if st == nil {
+		return false
+	}
+	switch {
+	case st.Position == css.PositionFixed || st.Position == css.PositionSticky,
+		st.Position.Positioned() && !st.ZIndexAuto,
+		st.HasOpacity && st.Opacity < 1,
+		len(st.Filters) > 0 || len(st.BackdropFilters) > 0,
+		st.TranslateX != (css.Length{}) || st.TranslateY != (css.Length{}),
+		st.RotateDeg != 0 || st.HasScale,
+		st.MaskImage != "" || st.ClipPath != "":
+		return true
+	case st.HasTransform || st.Isolate || st.WillChangeContext:
+		return true
+	}
+	return false
+}
+
 // indexBoxes records every element box (those carrying a DOM node) by its node,
 // so an absolute box can locate its positioned ancestor's box.
 func indexBoxes(box *Box, nb map[*dom.Node]*Box) {
@@ -97,6 +212,14 @@ func indexBoxes(box *Box, nb map[*dom.Node]*Box) {
 	}
 	for _, ch := range box.Children {
 		indexBoxes(ch, nb)
+	}
+	// An inline-block or inline-flex box hangs from its line item instead.
+	for _, line := range box.Lines {
+		for _, it := range line.Items {
+			if it.NestedBox != nil {
+				indexBoxes(it.NestedBox, nb)
+			}
+		}
 	}
 }
 

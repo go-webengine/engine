@@ -69,6 +69,20 @@ type Box struct {
 	// layout.table, read by paint's generic per-box border step; never set
 	// on any other box.
 	SuppressOwnBorder bool
+
+	// Below lists the negative z-index boxes this stacking context's box paints
+	// under its own content. It only changes paint order: each stays a child of
+	// the root box, so extents, geometry and hit testing are unaffected.
+	Below []*Box
+	// BelowContent marks a box listed in some Below, so that it is not painted
+	// a second time as a child of the root.
+	BelowContent bool
+}
+
+// PaintsBelowContent reports whether a box is painted by its stacking
+// context's box, under that box's content, rather than as a child.
+func (b *Box) PaintsBelowContent() bool {
+	return b != nil && b.BelowContent
 }
 
 // Marker is a laid-out outside list-item marker (an inside one is an inline

@@ -170,6 +170,11 @@ func (v *vpainter) content(box *layout.Box, clip image.Rectangle) {
 	if !hidden && st != nil && !box.Anonymous && box.W > 0 && box.H > 0 && overlaps(own, clip) {
 		v.edges(st.Border, own, radiusOf(st, box.W, box.H), true, true)
 	}
+	// Negative z-index children go under this box's own content, and outside
+	// its overflow clip (see paintBoxContent).
+	for _, ch := range box.Below {
+		v.box(ch, clip)
+	}
 	inner := descendantClip(clip, box)
 	if inner != clip {
 		if inner.Empty() {
@@ -197,7 +202,9 @@ func (v *vpainter) content(box *layout.Box, clip image.Rectangle) {
 	}
 	// 7. Children.
 	for _, ch := range box.Children {
-		v.box(ch, inner)
+		if !ch.PaintsBelowContent() {
+			v.box(ch, inner)
+		}
 	}
 }
 

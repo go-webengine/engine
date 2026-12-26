@@ -1579,7 +1579,42 @@ func splitPseudos(s string) (base string, pseudos []string) {
 		}
 	}
 	pseudos = append(pseudos, strings.TrimPrefix(rest[start:], ":"))
+	// The simple selectors of a compound come in any order (Selectors Level 4
+	// §3.1: only a type or universal selector has to be first), so a class, ID
+	// or attribute selector may FOLLOW a pseudo-class — ":not(.a).dark",
+	// ":root.dark". Hand those back to the base; left in the token, they are
+	// read as part of the pseudo's name or argument and stop constraining.
+	for i, p := range pseudos {
+		if end := pseudoEnd(p); end < len(p) {
+			pseudos[i] = p[:end]
+			base += p[end:]
+		}
+	}
 	return base, pseudos
+}
+
+// pseudoEnd returns the length of the pseudo token at the start of p — its name
+// and, for a functional pseudo, its parenthesised argument. What follows is
+// the rest of the compound.
+func pseudoEnd(p string) int {
+	depth := 0
+	for i := 0; i < len(p); i++ {
+		switch p[i] {
+		case '\\':
+			i++
+		case '(':
+			depth++
+		case ')':
+			if depth > 0 {
+				depth--
+			}
+		case '.', '#', '[':
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return len(p)
 }
 
 // pseudoNameArg splits a pseudo token into its lower-cased name and, for a
