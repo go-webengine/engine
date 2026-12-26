@@ -129,6 +129,27 @@ func TestTableCellOutsideATableIsABlock(t *testing.T) {
 	}
 }
 
+// TestTableCellOutOfFlowInARowIsABlock: the same holds for a cell taken out of
+// the flow of a real row, unlike one that is only shifted.
+func TestTableCellOutOfFlowInARowIsABlock(t *testing.T) {
+	for _, tc := range []struct {
+		how  string
+		want float64
+	}{
+		{"float:left", 30},
+		{"position:absolute", 30},
+		{"position:fixed", 30},
+		{"position:relative", 80},
+	} {
+		t.Run(tc.how, func(t *testing.T) {
+			b := boxOfID(layoutHTML(t, `<html><body style="margin:0"><table><tr>`+
+				`<td id="x" style="padding:0;height:30px;`+tc.how+`"><div style="width:40px;height:80px"></div></td>`+
+				`</tr></table></body></html>`, 800), "x")
+			assertF(t, "H", b.H, tc.want)
+		})
+	}
+}
+
 // TestIsolatedBorderBoxPercentageHeight: a percentage with a definite basis is
 // that share of it, edges included.
 func TestIsolatedBorderBoxPercentageHeight(t *testing.T) {
