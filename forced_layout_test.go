@@ -127,3 +127,15 @@ func TestScrollAndClientSize(t *testing.T) {
 		t.Errorf("got %q, want true,10,64,54,202,102,56,26", got)
 	}
 }
+
+// TestScrollWidthOfClippedLooseText: text beside a block lies in an anonymous
+// box, which does not clip: the overflow is that of the element around it, so
+// the text counts towards its scrollWidth as it does with no block sibling.
+func TestScrollWidthOfClippedLooseText(t *testing.T) {
+	got := scriptTitle(t, `<!DOCTYPE html><html><head><style>body{margin:0}</style></head><body>`+
+		`<div id="d" style="white-space:nowrap;width:10px;overflow:hidden;font-size:20px">Short text here<p style="margin:0">a</p></div>`+
+		`<script>document.title=document.getElementById('d').scrollWidth>50</script></body></html>`)
+	if got != "true" {
+		t.Errorf("scrollWidth > 50 is %q, want true", got)
+	}
+}

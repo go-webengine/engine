@@ -704,6 +704,27 @@ func TestMixedInlineAndBlockChildren(t *testing.T) {
 	}
 }
 
+// TestAnonymousBoxIsMovedOnce checks that a translated block moves the text of
+// its anonymous boxes with the rest of its content, not once more: those boxes
+// inherit from the block but do not carry its transform.
+func TestAnonymousBoxIsMovedOnce(t *testing.T) {
+	src := `<html><body style="margin:0"><div style="transform:translate(30px,10px);opacity:.5;color:#123456">` +
+		`before<p style="margin:0">para</p>after</div></body></html>`
+	div := findBox(layoutHTML(t, src, 1024), "div")
+	if len(div.Children) != 3 {
+		t.Fatalf("expected 3 children, got %d", len(div.Children))
+	}
+	for i, c := range div.Children {
+		it := c.Lines[0].Items[0]
+		assertF(t, it.Text+".X", it.X, 30)
+		assertF(t, it.Text+".Y", c.Y, 10+20*float64(i))
+	}
+	anon := div.Children[0].Style
+	if anon.HasOpacity || anon.Color != div.Style.Color {
+		t.Errorf("anonymous box: opacity set %v, colour %v; want none and %v", anon.HasOpacity, anon.Color, div.Style.Color)
+	}
+}
+
 func TestMixedRunWithInlineElement(t *testing.T) {
 	// An inline element (<strong>) shares an anonymous box with adjacent text,
 	// alongside a block sibling — exercising element handling in a mixed run.

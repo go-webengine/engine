@@ -720,6 +720,10 @@ func hasBlockBreak(items []*InlineItem) bool {
 // byte-identical to the plain (pre-BlockBreak) code this replaced.
 func (l *layouter) placeInlineSegments(box *Box, items []*InlineItem, st *css.Style, cx, cw float64, b *bfc, nowrap bool) float64 {
 	var run []*InlineItem
+	// The parent alone paints its background and shadows, and is moved, faded
+	// or filtered as a whole. With st itself, each anonymous box would do all
+	// of that a second time to its own text.
+	anonStyle := st.AnonymousBlock()
 	flushRun := func() {
 		if len(run) == 0 {
 			return
@@ -728,7 +732,7 @@ func (l *layouter) placeInlineSegments(box *Box, items []*InlineItem, st *css.St
 		anonTop := b.y
 		lines, bottom := l.layoutInline(run, st, cx, cw, anonTop, nowrap)
 		run = nil
-		anon := &Box{Anonymous: true, Style: st, ContentX: cx, ContentY: anonTop, ContentW: cw}
+		anon := &Box{Anonymous: true, Style: anonStyle, ContentX: cx, ContentY: anonTop, ContentW: cw}
 		anon.Lines = lines
 		anon.X, anon.Y, anon.W, anon.H = cx, anonTop, cw, bottom-anonTop
 		box.Children = append(box.Children, anon)
