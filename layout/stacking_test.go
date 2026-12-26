@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/go-webengine/engine/css"
+	"github.com/go-webengine/engine/dom"
 )
 
 // listedUnder returns the box whose Below holds a negative z-index box, and
@@ -26,6 +27,20 @@ func listedUnder(t *testing.T, root *Box) *Box {
 	}
 	walk(root)
 	return owner
+}
+
+// An ancestor with no style of its own is looked past, not taken for the end of
+// the chain: a rotated box above it still captures the paint.
+func TestPaintOrderLooksPastAnUnstyledAncestor(t *testing.T) {
+	outer := &dom.Node{Type: dom.Element, Tag: "div"}
+	unstyled := &dom.Node{Type: dom.Element, Tag: "div", Parent: outer}
+	inner := &dom.Node{Type: dom.Element, Tag: "div", Parent: unstyled}
+	for deg, want := range map[float64]bool{0: false, 45: true} {
+		l := &layouter{sm: css.StyleMap{outer: {ZIndexAuto: true, RotateDeg: deg}}}
+		if got := l.paintOrderUnsafe(inner); got != want {
+			t.Errorf("under a box rotated by %v degrees: unsafe = %v, want %v", deg, got, want)
+		}
+	}
 }
 
 // A negative z-index box is painted by its stacking context's box: body's when

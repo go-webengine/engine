@@ -4,6 +4,7 @@
 package paint
 
 import (
+	"bytes"
 	"image"
 	"image/color"
 	"testing"
@@ -128,7 +129,7 @@ func TestPaintEndToEnd(t *testing.T) {
 		X:     0, Y: 0, W: 60, H: 40,
 		Lines: []*layout.LineBox{{Items: []*layout.InlineItem{
 			{Text: "H", Style: textStyle, X: 2, Y: 2, Ascent: 16, Width: 12},
-			{Image: imgNode, X: 40, Y: 2, ImgW: 4, ImgH: 4},
+			{Image: imgNode, X: 40, Y: 2, ImgW: 4, ImgH: 4, Width: 4, LineHeight: 4},
 		}}},
 	}
 	imgs := map[*dom.Node]image.Image{imgNode: src}
@@ -604,6 +605,24 @@ func TestPaintItemScalesImageToDisplaySize(t *testing.T) {
 	// scaled-down 5x5 display box — must stay untouched white, not red.
 	if c := dst.RGBAAt(7, 3); c.R != 255 || c.G != 255 || c.B != 255 {
 		t.Errorf("past the scaled-down display box = %+v want untouched white (image not scaled down)", c)
+	}
+}
+
+// An image displayed with no area (`width: 0`, or a side that rounds to zero
+// pixels) paints nothing. Its bitmap keeps its own size, so drawing it as it is
+// would show a picture the page gave no room to.
+func TestPaintItemWithoutAreaPaintsNothing(t *testing.T) {
+	for _, size := range []struct{ w, h float64 }{{0, 5}, {5, 0}, {0, 0}, {0.4, 5}, {5, 0.4}, {-3, 5}} {
+		dst := white(20, 20)
+		node := &dom.Node{Type: dom.Element, Tag: "img"}
+		imgs := map[*dom.Node]image.Image{node: solid(10, 10, css.Color{R: 255, A: 255})}
+		it := &layout.InlineItem{Image: node, Style: &css.Style{}, ImgW: 10, ImgH: 10, Width: size.w, LineHeight: size.h}
+		box := &layout.Box{Node: &dom.Node{Type: dom.Element, Tag: "p"}, Style: &css.Style{}, W: 20, H: 20,
+			Lines: []*layout.LineBox{{W: 10, H: 10, Items: []*layout.InlineItem{it}}}}
+		PaintFull(dst, box, NewFonts(), imgs, nil)
+		if !bytes.Equal(dst.Pix, white(20, 20).Pix) {
+			t.Errorf("a %vx%v image painted something", size.w, size.h)
+		}
 	}
 }
 

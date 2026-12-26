@@ -56,7 +56,7 @@ func withIframeDepth(ctx context.Context, d int) context.Context {
 // handled separately by refreshIframeImages below — this function only
 // ever (re-)loads from `src`/`srcdoc` itself.
 // replacedDim parses a width/height content attribute as a non-negative
-// integer, or def if absent/invalid. It is not js/canvas.go's canvasDim: a
+// integer, or def if absent/invalid. It is not dom/canvas.go's canvasDim: a
 // <canvas> reads "50%" as 50, while on an <iframe> that is a percentage, a
 // form this function does not resolve and gives def for.
 func replacedDim(n *dom.Node, name string, def int) int {
@@ -115,7 +115,14 @@ func (e *Engine) loadIframe(ctx context.Context, baseURL string, n *dom.Node) *L
 	if err != nil {
 		return nil
 	}
-	return &LoadedImage{Size: [2]float64{float64(w), float64(h)}, Bitmap: img}
+	return &LoadedImage{Size: e.iframeSize([2]float64{float64(w), float64(h)}), Bitmap: img}
+}
+
+// iframeSize is the natural size, in the device px layout works in, of an
+// iframe whose attributes give it css, in CSS px.
+func (e *Engine) iframeSize(css [2]float64) [2]float64 {
+	s := e.devScale()
+	return [2]float64{css[0] * s, css[1] * s}
 }
 
 // refreshIframeImages re-paints every ALREADY-LOADED iframe's CURRENT tree
@@ -137,9 +144,10 @@ func (e *Engine) loadIframe(ctx context.Context, baseURL string, n *dom.Node) *L
 // NOW STANDS, nothing more; the nested document's own JavaScript, if it is
 // ever rewritten here, stays exactly as this round found it: already run,
 // never re-run.
-func (e *Engine) refreshIframeImages(ctx context.Context, root *dom.Node, imgSize map[*dom.Node][2]float64, imgs map[*dom.Node]image.Image) {
+func (e *Engine) refreshIframeImages(ctx context.Context, root *dom.Node, sizes map[*dom.Node][2]float64, imgs map[*dom.Node]image.Image) {
 	static := *e
 	static.DisableJS = true
+	imgSize := map[*dom.Node][2]float64{} // in CSS px
 	var walk func(n *dom.Node)
 	walk = func(n *dom.Node) {
 		if n.Type == dom.Element && n.Tag == "iframe" {
@@ -166,4 +174,7 @@ func (e *Engine) refreshIframeImages(ctx context.Context, root *dom.Node, imgSiz
 		}
 	}
 	walk(root)
+	for n, css := range imgSize {
+		sizes[n] = e.iframeSize(css)
+	}
 }

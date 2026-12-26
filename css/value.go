@@ -10,6 +10,8 @@
 package css
 
 import (
+	"errors"
+	"math"
 	"strconv"
 	"strings"
 
@@ -830,10 +832,10 @@ type Style struct {
 	// image-placeholder wrapper divs (tailwindcss.com's blog/changelog cover
 	// images) size themselves ENTIRELY via `aspect-ratio` plus a resolved
 	// width, with no explicit height at all — reserving the correct space
-	// before the image itself loads, to avoid a layout shift. Only the
-	// width-known/height-auto direction is resolved (see usedHeight); the
-	// reverse (height known, width auto) has no confirmed real caller and is
-	// not attempted.
+	// before the image itself loads, to avoid a layout shift. The
+	// width-known/height-auto direction is resolved for any box (see
+	// usedHeight); the reverse (height known, width auto) only for a replaced
+	// element, whose natural ratio it replaces.
 	AspectRatio float64
 	// ObjectFit controls how a replaced element's OWN content (the loaded
 	// image bitmap) is scaled into its box when the two aspect ratios don't
@@ -2168,6 +2170,22 @@ func parseLength(s string, emRef float64) (Length, bool) {
 	return Length{Px: f * scale}, true
 }
 
+// parseSize is parseLength for the box sizes (width, height and their min- and
+// max-), where a negative value is invalid (CSS 2.1 §10.2, §10.4, §10.5, §10.7).
+// ParseFloat also takes "inf" and "nan", which are not CSS numbers: they are
+// invalid too. A finite size beyond 32 bits is brought back to that limit,
+// which keeps the products layout takes of one far from the float64 range.
+// Percentages still compound: some thirty nested boxes can reach an infinity.
+func parseSize(s string, emRef float64) (Length, bool) {
+	l, ok := parseLength(s, emRef)
+	if !ok || !(l.Px >= 0 && l.Percent >= 0) || math.IsInf(l.Px+l.Percent, 1) {
+		return Length{}, false
+	}
+	l.Px = min(l.Px, math.MaxInt32)
+	l.Percent = min(l.Percent, math.MaxInt32)
+	return l, true
+}
+
 // resolveFontSizeLength resolves a font-size value to a definite px number —
 // the "eager" resolution font-size has always needed (there is no later
 // layout pass to resolve it against, unlike width/margin/padding's own
@@ -2267,27 +2285,74 @@ func parseClampFontSize(v string, vw, emRef float64) (float64, bool) {
 	return result, true
 }
 
-// parseAspectRatio parses an `aspect-ratio` value's <ratio> grammar: a bare
-// number ("1.333") or "<W>/<H>" ("16/9"). The real, mixed "auto <ratio>" /
-// "<ratio> auto" forms (letting content size override the ratio) and the
-// bare "auto" keyword are not distinguished from any other unparseable
-// value here — both return ok=false, which the caller (applyProperty) turns
-// into AspectRatio=0, this style's own "no ratio" value, matching the
-// pre-existing convention every other unmodelled/reset keyword in this file
-// already follows (see e.g. min-width/max-height's own "none" handling).
+// parseAspectRatio parses a lower-case `aspect-ratio` value: a bare number
+// ("1.333") or "<W>/<H>" ("16/9"). It reports false for an invalid value, whose
+// declaration is ignored. A ratio of 0 is "no ratio", Style.AspectRatio's own
+// value for auto; "auto <ratio>" and "<ratio> auto", which this engine does not
+// model, are no ratio too. A math function is not supported, so not valid here.
 func parseAspectRatio(v string) (float64, bool) {
-	v = strings.TrimSpace(v)
+	switch v {
+	case "auto", "initial", "unset", "revert", "revert-layer":
+		return 0, true
+	}
+	auto := false
+	if f := cssFields(v); len(f) > 1 && f[0] == "auto" {
+		v, auto = strings.Join(f[1:], " "), true
+	} else if len(f) > 1 && f[len(f)-1] == "auto" {
+		v, auto = strings.Join(f[:len(f)-1], " "), true
+	}
+	w, h, two := strings.Cut(v, "/")
+	_, ok := parseRatioNumber(w)
+	if !ok {
+		return 0, false
+	}
+	if two {
+		if _, ok = parseRatioNumber(h); !ok {
+			return 0, false
+		}
+	}
+	// A degenerate ratio, 0 or infinite, behaves as auto (CSS Sizing 4 §4.1, CSS
+	// Values 4 §5.7). The 32-bit limit is this engine's own: a finite ratio
+	// beyond it would turn a size into one no box can have.
+	if r, _ := usableRatio(v); !auto && r >= 1.0/math.MaxInt32 && r <= math.MaxInt32 {
+		return r, true
+	}
+	return 0, true
+}
+
+// usableRatio returns the ratio of a valid <ratio>, and false for a degenerate
+// one: a side that is 0 or too large for a float64, or a quotient out of range
+// though both sides are in it, as 1e300/1e-300 is.
+func usableRatio(v string) (float64, bool) {
 	w, h, ok := strings.Cut(v, "/")
-	wf, err := strconv.ParseFloat(strings.TrimSpace(w), 64)
+	wf, err := strconv.ParseFloat(trimCSSSpace(w), 64)
 	if err != nil || wf <= 0 {
 		return 0, false
 	}
 	if !ok {
 		return wf, true
 	}
-	hf, err := strconv.ParseFloat(strings.TrimSpace(h), 64)
+	hf, err := strconv.ParseFloat(trimCSSSpace(h), 64)
 	if err != nil || hf <= 0 {
 		return 0, false
 	}
-	return wf / hf, true
+	if r := wf / hf; r >= 1.0/math.MaxInt32 && r <= math.MaxInt32 {
+		return r, true
+	}
+	return 0, false
+}
+
+// parseRatioNumber parses one side of a <ratio>, a number that is not negative.
+// One too large for a float64 is valid, and infinite. ParseFloat takes more than
+// a CSS number: words, hexadecimal, underscores and a final point.
+func parseRatioNumber(s string) (float64, bool) {
+	s = trimCSSSpace(s)
+	if strings.Trim(s, "0123456789+-.e") != "" {
+		return 0, false
+	}
+	if _, frac, point := strings.Cut(s, "."); point && (frac == "" || frac[0] < '0' || frac[0] > '9') {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	return f, (err == nil || errors.Is(err, strconv.ErrRange)) && f >= 0
 }

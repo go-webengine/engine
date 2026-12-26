@@ -56,7 +56,9 @@ func (b *binder) defineCanvas(o *goja.Object, n *dom.Node) {
 
 // canvasWidth/canvasHeight are the IDL width/height getters: the width/
 // height content attribute if it parses as a non-negative integer, else the
-// HTML Standard's own 300x150 default (§4.12.5).
+// HTML Standard's own 300x150 default (§4.12.5). Layout sizes the box with
+// dom.CanvasWidth and dom.CanvasHeight, which apply the same rule;
+// TestCanvasBitmapAndLayoutAgree holds the two together.
 func canvasWidth(n *dom.Node) int  { return canvasDim(n, "width", 300) }
 func canvasHeight(n *dom.Node) int { return canvasDim(n, "height", 150) }
 

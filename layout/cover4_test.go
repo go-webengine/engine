@@ -119,14 +119,20 @@ func TestWidthBoundBorderBoxNegative(t *testing.T) {
 }
 
 func TestResolvedReplacedSizeDefensiveGuards(t *testing.T) {
-	// A nil style or a non-positive intrinsic size returns the intrinsic size
-	// unchanged (defensive: both real call sites already guard w>0&&h>0 and
-	// always pass a real *css.Style, so this never fires in practice — mirrors
-	// cssImageSize's own identical nil/zero guard in images.go).
-	if w, h := resolvedReplacedSize(nil, 100, 50, 200); w != 100 || h != 50 {
-		t.Errorf("nil style = %v,%v want 100,50", w, h)
-	}
-	if w, h := resolvedReplacedSize(&css.Style{}, 0, 50, 200); w != 0 || h != 50 {
+	// A nil style returns the intrinsic size unchanged, and so does a style
+	// with auto sizes for an intrinsic width of 0, which has no ratio.
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("nil style: panic: %v", r)
+			}
+		}()
+		if w, h := resolvedReplacedSize(nil, 100, 50, 200); w != 100 || h != 50 {
+			t.Errorf("nil style = %v,%v want 100,50", w, h)
+		}
+	}()
+	auto := css.Length{Auto: true}
+	if w, h := resolvedReplacedSize(&css.Style{Width: auto, Height: auto, MaxWidth: auto}, 0, 50, 200); w != 0 || h != 50 {
 		t.Errorf("zero intrinsic width = %v,%v want 0,50", w, h)
 	}
 }

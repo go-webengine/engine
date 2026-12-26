@@ -969,7 +969,7 @@ func (s *Style) apply(d Declaration, emRef float64, parent *Style, vw ...float64
 	case "list-style":
 		applyListStyle(s, v)
 	case "width":
-		if l, ok := parseLength(v, emRef); ok {
+		if l, ok := parseSize(v, emRef); ok {
 			s.Width = l
 			s.WidthSizing = SizeNone
 		} else {
@@ -983,29 +983,29 @@ func (s *Style) apply(d Declaration, emRef float64, parent *Style, vw ...float64
 			}
 		}
 	case "min-width":
-		if l, ok := parseLength(v, emRef); ok {
+		if l, ok := parseSize(v, emRef); ok {
 			s.MinWidth = l
 		} else if lv == "none" {
 			s.MinWidth = Length{Auto: true}
 		}
 	case "max-width":
-		if l, ok := parseLength(v, emRef); ok {
+		if l, ok := parseSize(v, emRef); ok {
 			s.MaxWidth = l
 		} else if lv == "none" {
 			s.MaxWidth = Length{Auto: true}
 		}
 	case "height":
-		if l, ok := parseLength(v, emRef); ok {
+		if l, ok := parseSize(v, emRef); ok {
 			s.Height = l
 		}
 	case "min-height":
-		if l, ok := parseLength(v, emRef); ok {
+		if l, ok := parseSize(v, emRef); ok {
 			s.MinHeight = l
 		} else if lv == "none" {
 			s.MinHeight = Length{Auto: true}
 		}
 	case "max-height":
-		if l, ok := parseLength(v, emRef); ok {
+		if l, ok := parseSize(v, emRef); ok {
 			s.MaxHeight = l
 		} else if lv == "none" {
 			s.MaxHeight = Length{Auto: true}
@@ -1013,8 +1013,6 @@ func (s *Style) apply(d Declaration, emRef float64, parent *Style, vw ...float64
 	case "aspect-ratio":
 		if r, ok := parseAspectRatio(lv); ok {
 			s.AspectRatio = r
-		} else {
-			s.AspectRatio = 0 // "auto" or unparseable: no ratio constraint
 		}
 	case "object-fit":
 		switch lv {
@@ -2227,6 +2225,19 @@ func parseScaleNumbers(fields []string) (sx, sy float64, ok bool) {
 // space-separated transform-function list.
 func isCSSSpace(c byte) bool {
 	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+// cssSpaces is CSS whitespace, with the form feed a stylesheet's preprocessing
+// turns into a newline (CSS Syntax 3 §3.3). Unicode's other spaces, which
+// strings.TrimSpace and strings.Fields take, are not.
+const cssSpaces = " \t\n\r\f"
+
+// trimCSSSpace is strings.TrimSpace for CSS whitespace only.
+func trimCSSSpace(s string) string { return strings.Trim(s, cssSpaces) }
+
+// cssFields is strings.Fields for CSS whitespace only.
+func cssFields(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune(cssSpaces, r) })
 }
 
 // fontVariantNumericTags maps each font-variant-numeric keyword to the
