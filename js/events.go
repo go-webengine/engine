@@ -5,6 +5,7 @@ package js
 
 import (
 	"net/url"
+	"strconv"
 
 	"github.com/dop251/goja"
 
@@ -238,8 +239,43 @@ func (b *binder) installConstructors(g *goja.Object) {
 	b.installMutationObserver(g)
 
 	b.installURL(g)
+	// "new Image()" is SPEC-DEFINED as document.createElement("img") (HTML
+	// Standard §4.8.4.1's own Image(width, height) constructor), so it must
+	// return a real <img> ELEMENT wrapper — not an empty JS object.
+	//
+	// Why that matters far beyond images: the previous implementation returned
+	// b.vm.NewObject(), i.e. a plain `{}`. Official DSH code creates one to
+	// probe an avatar URL and then detaches it with
+	// `image.onload = null; image.onerror = null; image.removeAttribute('src')`
+	// (dsh-client-ui-settings-account/lib/client.js, AccountAvatarLoader.detach,
+	// reached from its dispose() -> reset()). On a plain object that last call
+	// threw `TypeError: Object has no member 'removeAttribute'`, React's slot
+	// error boundary caught it, and rendering `main.conversation` died — the
+	// whole session panel came up EMPTY. That single throw is why the 2026-12-01
+	// states19 matrix had conversation / image-session / rich-session / tabs /
+	// market-detail all unreachable, and why the crash was mis-attributed to
+	// ThemePresenter.dispose(): the minified frame is named `dispose`, and the
+	// object was never an Element at all (measured: it was a plain Object whose
+	// own keys were exactly "onload,onerror", asked to removeAttribute('src')).
+	// A real element wrapper carries removeAttribute AND, for free,
+	// setAttribute/style/tagName/onload/onerror/src (js/dom.go's reflected
+	// accessor), i.e. the surface this constructor is expected to provide.
 	g.Set("Image", func(call goja.ConstructorCall) *goja.Object {
-		return b.vm.NewObject()
+		obj, _ := b.wrap(dom.NewElement("img")).(*goja.Object)
+		if obj == nil {
+			obj = b.vm.NewObject()
+		}
+		// Image(width, height): the spec sets each attribute only when the
+		// argument is present and greater than zero, so `new Image(0, 0)` leaves
+		// both attributes off.
+		for i, name := range []string{"width", "height"} {
+			if a := call.Argument(i); !goja.IsUndefined(a) && !goja.IsNull(a) {
+				if v := a.ToInteger(); v > 0 {
+					b.setAttr(b.node(obj), name, strconv.FormatInt(v, 10))
+				}
+			}
+		}
+		return obj
 	})
 }
 
