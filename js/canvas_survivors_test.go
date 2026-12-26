@@ -15,8 +15,27 @@ import (
 // BOTH operands true at once (e.g. a dirty rect with width=height=0), which
 // lets a mutant that kills just one operand hide behind the other. Each test
 // below isolates a single operand instead.
+//
+// canvasDim's `!ok` guard returns the same DEFAULT VALUE with or without the
+// guard: dom.Node.Attribute returns ("", false) on a miss, and with the `!ok`
+// branch skipped, execution falls through to strconv.ParseInt(""), which
+// always errors — so the `err != nil` guard returns the same default either
+// way. But the guard has an observable COST: skipping it allocates the
+// *strconv.NumError the guarded path never reaches. testing.AllocsPerRun below
+// asserts that cost directly, per mutsweep's own stated requirement for a
+// guard whose only effect is an allocation count.
 
-// --- dom.CanvasWidth: err != nil || i < 0 ---
+func TestCanvasWidthWithNoAttributeAllocatesNothing(t *testing.T) {
+	n := &dom.Node{}
+	allocs := testing.AllocsPerRun(1000, func() {
+		_ = canvasWidth(n)
+	})
+	if allocs != 0 {
+		t.Fatalf("canvasWidth with no attribute allocated %v per call, want 0 (the no-attribute guard must short-circuit before strconv.ParseInt)", allocs)
+	}
+}
+
+// --- canvasDim: err != nil || i < 0 ---
 
 func TestCanvasWidthWithNonNumericAttributeFallsBackToDefault(t *testing.T) {
 	_, logs, res := runJS(t, `<html><body><canvas id="c" width="abc"></canvas><script>
