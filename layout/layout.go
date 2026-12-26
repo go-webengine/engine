@@ -372,7 +372,12 @@ func (l *layouter) place(node *dom.Node, st *css.Style, cx, cw float64, b *bfc) 
 			}
 		}
 		// An explicit height fixes the content box height; taller content
-		// overflows (overflow:visible) rather than growing the box.
+		// overflows (overflow:visible) rather than growing the box — except in a
+		// table cell: its row is at least as tall as the content of each of its
+		// cells requires, whatever their height (CSS 2.1 §17.5.3).
+		if st.Display == css.DisplayTableCell {
+			h = math.Max(h, contentBottom-contentTopY)
+		}
 		contentBottom = contentTopY + h
 		b.y = contentBottom
 	}
@@ -481,7 +486,16 @@ func (l *layouter) contents(box *Box, node *dom.Node, st *css.Style, cx, cw, top
 		if node.Tag == "input" && strings.EqualFold(node.Attr["type"], "hidden") {
 			return b.y
 		}
-		w, h := l.formControlSize(node, st, cw)
+		// place has already worked out the content box of a set width or height:
+		// box-sizing taken off, a percentage resolved against the containing
+		// block. Only an automatic size comes from the control itself.
+		w, h := l.formControlDefaultSize(node, st)
+		if !st.Width.Auto {
+			w = cw
+		}
+		if l.ownHDefinite {
+			h = l.ownH
+		}
 		label := l.buttonLabel(node)
 		var leadingIcon, icon *dom.Node
 		if node.Tag == "button" {
@@ -967,6 +981,19 @@ func usedHeight(st *css.Style, bw css.Edges, cw, contentW, cbH float64, cbDefini
 		h = 0
 	}
 	return h, true
+}
+
+// blockified returns st, or a copy that is a block when st says table-cell. A
+// float and an absolutely positioned box compute that display to block (CSS 2.1
+// §9.7), and so does a flex or grid item: none of them is a cell of a table, so
+// none grows with its content past the height that is set.
+func blockified(st *css.Style) *css.Style {
+	if st.Display != css.DisplayTableCell {
+		return st
+	}
+	clone := *st
+	clone.Display = css.DisplayBlock
+	return &clone
 }
 
 // ---- inline collection -----------------------------------------------------

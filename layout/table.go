@@ -323,6 +323,11 @@ func (l *layouter) tableRows(box *Box, rows []tableRow, cx, cw, top, hs, vs floa
 		var rb float64
 		for j, cell := range r.cells {
 			cs := l.cellStyle(cell)
+			if cs.Float != css.FloatNone || cs.Position == css.PositionAbsolute || cs.Position == css.PositionFixed {
+				// CSS 2.1 §9.7 makes it a block, whose height is not a minimum.
+				// It still takes a cell's place in the row, a simplification.
+				cs = blockified(cs)
+			}
 			bw := cs.Border.Widths()
 			hEdges := bw.Left + bw.Right + cs.Padding.Left + cs.Padding.Right
 			var spanW float64

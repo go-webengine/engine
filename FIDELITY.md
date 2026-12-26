@@ -18,6 +18,12 @@ The committed PNGs under `testdata/renders/` back every claim here. Reproduce
 them with the commands at the bottom. The measured-vs-Chrome numbers live in
 [`bench/REPORT.md`](bench/REPORT.md).
 
+## 2026-12-26 — table cells grow with their content; block-level form controls fit their box
+
+- **Table cells**: a cell with a `height` smaller than its content used to keep that height, and the content ran over the next row. The row now grows to hold the content (CSS 2.1 §17.5.3), whatever `box-sizing` says. A `display: table-cell` box that floats, is absolutely positioned or is a flex or grid item is a block (§9.7). With a `height`, its content does not make it grow. The same goes for a floating or absolutely positioned cell of a table row, but it still takes a cell's place in the row and is stretched to the height of the row.
+- **Block-level form controls**: a control with a set width or height is as large as the content box of its element. It used to overflow it by the padding and borders under `box-sizing: border-box`, to take a percentage width twice, and to resolve a percentage height against the width of its container.
+- **Limits**: an *inline* form control still resolves a percentage height against the width of its container. `min-height` and `max-height` only bound the stretched items of a flex row that have an automatic height; everywhere else they do not change the height of the box.
+
 ## 2026-12-24 — replaced elements: canvas size in layout, block width, padding of floats, sizes of zero
 
 - **Canvas size**: the layout size of a `<canvas>` comes from the same attributes as its bitmap, read with HTML's integer rules, with 300×150 as the default. `width="4px"` is 4, and a canvas with no attributes takes 300×150 instead of nothing. The attributes give the natural size and the ratio; they are no longer read as CSS lengths, so `style="width:200px"` on a 100×50 canvas gives 200×100. The fallback content is never laid out.

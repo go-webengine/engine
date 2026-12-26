@@ -39,9 +39,10 @@ func TestTableRowspanAlignsFollowingRowColumn(t *testing.T) {
 // spanned rows already provide, the deficit grows the LAST spanned row (a
 // disclosed simplification versus a real browser's own proportional
 // distribution — CSS 2.1 does not define the split), which in turn stretches
-// every ordinary cell sharing that row.
+// every ordinary cell sharing that row. The lines are 10px high so that the
+// text fits every declared height: a cell grows with taller content.
 func TestTableRowspanCellSpansSummedRowHeights(t *testing.T) {
-	src := `<html><body style="margin:0"><table style="width:100px">` +
+	src := `<html><body style="margin:0"><table style="width:100px;line-height:10px">` +
 		`<tr><td rowspan="2" style="padding:0;width:20px;height:40px">A</td>` +
 		`<td style="padding:0;width:80px;height:10px">B</td></tr>` +
 		`<tr><td style="padding:0;height:15px">C</td></tr>` +
@@ -93,9 +94,9 @@ func TestTableRowspanThreeRowsDecrementsWithoutClearing(t *testing.T) {
 // table's own last row (malformed markup — no HTML spec behaviour to match,
 // just mustn't index out of range): the span is clamped to the rows that
 // actually exist, both when distributing its own height deficit and when
-// placing its box.
+// placing its box. As above, the text fits every declared height.
 func TestTableRowspanPastLastRowClamps(t *testing.T) {
-	src := `<html><body style="margin:0"><table style="width:100px">` +
+	src := `<html><body style="margin:0"><table style="width:100px;line-height:10px">` +
 		`<tr><td rowspan="5" style="padding:0;width:20px;height:50px">A</td>` +
 		`<td style="padding:0;width:80px;height:10px">B</td></tr>` +
 		`<tr><td style="padding:0;height:10px">C</td></tr>` +

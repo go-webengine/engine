@@ -297,7 +297,7 @@ func (l *layouter) flexRow(box *Box, items []*flexItem, st *css.Style, cx, cw, t
 		resolveMainRow(line, cw, mainGap)
 		var lineCross float64
 		for _, it := range line {
-			it.box = l.layoutIsolated(it.node, it.lst, it.main)
+			it.box = l.layoutIsolated(it.node, blockified(it.lst), it.main)
 			it.cross = it.clampCrossHeight(it.box.H+it.vMargin, containerH)
 			if it.cross > lineCross {
 				lineCross = it.cross
@@ -544,7 +544,7 @@ func (l *layouter) flexColumn(box *Box, items []*flexItem, st *css.Style, cx, cw
 			natural = it.clampMainRow(natural, cw)
 			crossW = math.Min(math.Max(natural, 0), avail)
 		}
-		it.box = l.layoutIsolated(it.node, it.st, l.isolatedWidth(it.node, it.st, cw, crossW))
+		it.box = l.layoutIsolated(it.node, blockified(it.st), l.isolatedWidth(it.node, it.st, cw, crossW))
 		outerCrossW := it.box.W + it.hMargin
 		it.crossOff = crossOffset(ai, cw, outerCrossW)
 	}
