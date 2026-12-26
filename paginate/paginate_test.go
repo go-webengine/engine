@@ -49,6 +49,33 @@ func TestForcedBreakCutsAShortPage(t *testing.T) {
 	}
 }
 
+// TestAnonymousBoxAsksForNoBreak: text beside a block lies in an anonymous box,
+// which asks for no page break of its own. The pages are those of the same
+// document with that text in a plain <div>.
+func TestAnonymousBoxAsksForNoBreak(t *testing.T) {
+	breaks := func(style, text string) []float64 {
+		t.Helper()
+		rootNode, err := dom.Parse(`<!DOCTYPE html><html><body style="margin:0">` +
+			`<p style="margin:0">Before</p><div style="` + style + `">` + text +
+			`<p style="margin:0">Para</p></div><p style="margin:0">After</p></body></html>`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sm := css.CascadeMedia(rootNode, css.Media{Type: css.Print, Width: 300}, nil)
+		b, _ := layout.LayoutDocument(rootNode, sm, 300, paint.NewFonts(), nil)
+		return Breaks(b, 1000)
+	}
+	for _, style := range []string{"break-before:page", "break-after:page"} {
+		got, want := breaks(style, "Loose"), breaks(style, "<div>Loose</div>")
+		if len(want) != 1 {
+			t.Fatalf("%s: the wrapped text gives breaks %v, want one", style, want)
+		}
+		if !equal(got, want) {
+			t.Errorf("%s: breaks %v, want %v", style, got, want)
+		}
+	}
+}
+
 func TestAvoidInsideMovesTheBoxWholeWhenItFits(t *testing.T) {
 	// A 30px table starting at y=20 on 40px pages: it would straddle 40, so
 	// the page ends before it.

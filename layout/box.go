@@ -40,8 +40,11 @@ type Box struct {
 
 	ContentX, ContentY, ContentW, ContentH float64
 
-	Children  []*Box
-	Lines     []*LineBox
+	Children []*Box
+	Lines    []*LineBox
+	// Anonymous marks a box generated around a run of inline content that has
+	// block siblings. It has no Node, and its Style holds only the inherited
+	// properties of its parent's (see css.Style.AnonymousBlock).
 	Anonymous bool
 
 	// Float marks a box taken out of normal flow (float:left/right). Floated

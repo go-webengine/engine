@@ -1741,6 +1741,19 @@ func inheritFrom(parent Style) Style {
 	}
 }
 
+// AnonymousBlock returns the style of an anonymous block box generated inside
+// a box styled s (CSS 2.1 §9.2.1.1): the inherited properties of s, and the
+// initial value of every other one. What s draws or does as a box — its
+// background, shadows, opacity, transform — belongs to that box alone.
+//
+// s must not be nil. The inherited maps and slices are shared with s, not
+// copied: neither style may be modified through them.
+func (s *Style) AnonymousBlock() *Style {
+	a := inheritFrom(*s)
+	a.Display = DisplayBlock
+	return &a
+}
+
 // ParseColor is parseColor, exported for a context with no stylesheet or
 // cascade to resolve a colour through — Canvas2D's fillStyle/strokeStyle
 // (js/canvas.go), set directly from a script as a plain string.
