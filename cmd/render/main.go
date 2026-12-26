@@ -39,11 +39,24 @@ func run(args []string, stderr *os.File) int {
 	timeout := fs.Duration("timeout", 45*time.Second, "overall timeout")
 	cpuprofile := fs.String("cpuprofile", "", "write a CPU profile to this path")
 	memprofile := fs.String("memprofile", "", "write a heap profile to this path, taken after render")
+	colorScheme := fs.String("color-scheme", "", "preferred prefers-color-scheme/system colours: light, dark, or empty for the default")
+	var lim limits
+	lim.register(fs)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if *url == "" && *file == "" {
 		fmt.Fprintln(stderr, "render: -url or -file is required")
+		return 2
+	}
+	if *colorScheme != "" && *colorScheme != "light" && *colorScheme != "dark" {
+		fmt.Fprintln(stderr, "render: -color-scheme must be light, dark, or empty")
+		return 2
+	}
+	e := engine.New()
+	e.PreferredColorScheme = *colorScheme
+	if err := lim.apply(e); err != nil {
+		fmt.Fprintf(stderr, "render: %v\n", err)
 		return 2
 	}
 	if *cpuprofile != "" {
@@ -62,7 +75,6 @@ func run(args []string, stderr *os.File) int {
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 
-	e := engine.New()
 	if *file != "" {
 		// A local file is rendered with its own directory as the base, and as
 		// the only place file: URLs may be read from (Engine.FileRoot): its

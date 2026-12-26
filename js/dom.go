@@ -965,6 +965,7 @@ func (b *binder) setAttr(n *dom.Node, name, val string) {
 		n.Attr = map[string]string{}
 	}
 	n.Attr[name] = val
+	b.resetCanvas(n, name)
 	b.recordAttributeMutation(n, name, oldVal, had)
 }
 
@@ -974,6 +975,7 @@ func (b *binder) removeAttr(n *dom.Node, name string) {
 		delete(n.Attr, name)
 	}
 	if had {
+		b.resetCanvas(n, name)
 		b.recordAttributeMutation(n, name, oldVal, had)
 	}
 }

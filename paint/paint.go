@@ -223,7 +223,7 @@ func paintBoxContent(dst *image.RGBA, pp *painter.PixelPainter, box *layout.Box,
 	if !hidden {
 		for _, line := range box.Lines {
 			for i := range line.Inlines {
-				paintInlineFragment(dst, pp, &line.Inlines[i], inner)
+				paintInlineFragment(dst, pp, &line.Inlines[i], bgImgs, inner)
 			}
 			for _, it := range line.Items {
 				paintItem(dst, pp, it, f, imgs, bgImgs, inner)
@@ -952,7 +952,7 @@ func markerRect(m *layout.Marker) painter.Rect {
 //
 // Padding is spacing, not paint: it is already inside X/W and Y/H because
 // layout reserved it, and nothing extra is drawn for it here.
-func paintInlineFragment(dst *image.RGBA, pp *painter.PixelPainter, fr *layout.InlineFragment, clip image.Rectangle) {
+func paintInlineFragment(dst *image.RGBA, pp *painter.PixelPainter, fr *layout.InlineFragment, bgImgs map[string]image.Image, clip image.Rectangle) {
 	st := fr.Style
 	w, h := int(fr.W), int(fr.H)
 	if st == nil || w <= 0 || h <= 0 {
@@ -967,6 +967,10 @@ func paintInlineFragment(dst *image.RGBA, pp *painter.PixelPainter, fr *layout.I
 		} else {
 			fillRectClipped(pp, r, st.Background, clip)
 		}
+	}
+	if len(st.BackgroundImages) > 0 {
+		bx := image.Rect(x, y, x+w, y+h)
+		paintBackgroundLayers(dst, st, bx, rad, bgImgs, clip)
 	}
 	paintEdges(pp, st.Border, x, y, w, h, rad, fr.First, fr.Last, clip)
 }
@@ -1080,6 +1084,7 @@ func drawText(dst *image.RGBA, pp *painter.PixelPainter, f *Fonts, st *css.Style
 // wide (go-webengine/engine#407). Only the baseline stays on a whole row.
 func drawTextAt(dst *image.RGBA, pp *painter.PixelPainter, f *Fonts, st *css.Style, s string, x float64, baseline int, col css.Color, clip image.Rectangle) float64 {
 	penX := x
+	shapeFeatures := append([]string{requiredLigatureFeature}, st.ActiveFontFeatures()...)
 	for _, run := range f.Runs(s, st.FontFamily, st.FontWeight, st.Italic) {
 		fc := f.drawFace(run, st.FontFamily, st.FontSize, st.FontWeight, st.Italic)
 		// Shape (see requiredLigatureFeature on Measure) before painting, not
@@ -1088,7 +1093,11 @@ func drawTextAt(dst *image.RGBA, pp *painter.PixelPainter, f *Fonts, st *css.Sty
 		// by index (GlyphMaskIndex), not by re-looking the run's own runes up
 		// in the cmap one at a time — which is exactly what a per-rune loop
 		// did before this and could never produce a ligature glyph at all.
-		for _, gid := range fc.Shape(run.Text, requiredLigatureFeature) {
+		// shapeFeatures also carries the style's own font-variant-numeric/
+		// font-feature-settings tags (see css.Style.ActiveFontFeatures), the
+		// SAME tags Measure was given for this style, so painting selects the
+		// glyph layout actually measured.
+		for _, gid := range fc.Shape(run.Text, shapeFeatures...) {
 			if gid == 0 {
 				// See Measure's identical skip: a rune neither face's cmap
 				// covers shapes to .notdef rather than being dropped, and
@@ -1216,7 +1225,7 @@ func paintFormControl(dst *image.RGBA, pp *painter.PixelPainter, it *layout.Inli
 	}
 	baseline := r.Y + (r.H+int(st.FontSize))/2 - 2 // roughly centers the cap-height in the box
 	x := r.X + formControlPadX
-	tw := f.Measure(text, st.FontFamily, st.FontSize, st.FontWeight, st.Italic)
+	tw := f.Measure(text, st.FontFamily, st.FontSize, st.FontWeight, st.Italic, st.ActiveFontFeatures()...)
 
 	// A text label with a leading and/or trailing icon — github.com's own
 	// Primer "<> Code ▾" button has BOTH at once (round 92); its nav

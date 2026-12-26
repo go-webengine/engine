@@ -171,7 +171,7 @@ func (b *binder) installNet(g *goja.Object) {
 	g.Set("fetch", func(call goja.FunctionCall) goja.Value { return b.fetch(call) })
 	g.Set("XMLHttpRequest", func(call goja.ConstructorCall) *goja.Object { return b.newXHR() })
 	g.Set("Headers", func(call goja.ConstructorCall) *goja.Object {
-		return b.newHeaders(headerMapFromArg(call.Argument(0)))
+		return b.newHeaders(headerMapFromArg(b.vm, call.Argument(0)))
 	})
 	g.Set("Request", func(call goja.ConstructorCall) *goja.Object {
 		o := b.vm.NewObject()
@@ -213,7 +213,7 @@ func (b *binder) newResponseFromInit(call goja.ConstructorCall) *goja.Object {
 		if st := initObj.Get("statusText"); st != nil && !goja.IsUndefined(st) {
 			statusText = st.String()
 		}
-		for k, v := range headerMapFromArg(initObj.Get("headers")) {
+		for k, v := range headerMapFromArg(b.vm, initObj.Get("headers")) {
 			hdr.Set(k, v)
 		}
 	}
@@ -225,7 +225,7 @@ func (b *binder) newResponseFromInit(call goja.ConstructorCall) *goja.Object {
 // via goja's job queue as the call stack unwinds.
 func (b *binder) fetch(call goja.FunctionCall) goja.Value {
 	url := fetchURL(call.Argument(0))
-	method, headers, body := requestInit(call.Argument(1))
+	method, headers, body := requestInit(b.vm, call.Argument(1))
 
 	promise, resolve, reject := b.vm.NewPromise()
 	// A signal that is ALREADY aborted before fetch() is even called must
@@ -694,7 +694,7 @@ func fetchURL(v goja.Value) string {
 }
 
 // requestInit extracts method/headers/body from a fetch init object.
-func requestInit(v goja.Value) (method string, headers map[string]string, body string) {
+func requestInit(vm *goja.Runtime, v goja.Value) (method string, headers map[string]string, body string) {
 	method, headers, body = "GET", map[string]string{}, ""
 	obj, ok := v.(*goja.Object)
 	if !ok {
@@ -706,18 +706,40 @@ func requestInit(v goja.Value) (method string, headers map[string]string, body s
 	if bd := obj.Get("body"); bd != nil && !goja.IsUndefined(bd) && !goja.IsNull(bd) {
 		body = bd.String()
 	}
-	for k, v := range headerMapFromArg(obj.Get("headers")) {
+	for k, v := range headerMapFromArg(vm, obj.Get("headers")) {
 		headers[k] = v
 	}
 	return
 }
 
 // headerMapFromArg reads a headers argument (a plain object or a Headers-like
-// object) into a name->value map.
-func headerMapFromArg(v goja.Value) map[string]string {
+// object) into a name->value map. vm is needed only to wrap the Go callback
+// passed to a Headers-like object's own "forEach" below — AssertFunction's
+// result is invoked with goja.Value arguments, never Go ones, so the
+// callback itself must be a goja.Value too.
+func headerMapFromArg(vm *goja.Runtime, v goja.Value) map[string]string {
 	out := map[string]string{}
 	obj, ok := v.(*goja.Object)
 	if !ok {
+		return out
+	}
+	// A real Headers instance (from newHeaders, above) stores its data in a
+	// closed-over Go map, never as own JS properties — obj.Keys() on one
+	// returns its METHOD names ("get", "set", "forEach", ...), not header
+	// names. The Fetch Standard's own HeadersInit allows passing an
+	// existing Headers object (`new Headers(response.headers)`, the
+	// coi-serviceworker polyfill's own idiom for cloning-then-overriding a
+	// response's headers) — detect that shape by its callable "forEach"
+	// and drain it through the SAME iteration a script would use, instead
+	// of silently losing every header.
+	if fn, ok := goja.AssertFunction(obj.Get("forEach")); ok {
+		cb := func(call goja.FunctionCall) goja.Value {
+			value := call.Argument(0).String()
+			name := call.Argument(1).String()
+			out[name] = value
+			return goja.Undefined()
+		}
+		_, _ = fn(obj, vm.ToValue(cb))
 		return out
 	}
 	for _, k := range obj.Keys() {

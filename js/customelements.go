@@ -62,7 +62,7 @@ func (b *binder) upgradeElement(n *dom.Node, ctor goja.Value) {
 			b.logf("custom element upgrade panic: %v", r)
 		}
 	}()
-	b.vm.ClearInterrupt()
+	b.resetInterrupt()
 	if _, err := construct(ctorObj); err != nil {
 		b.logf("custom element upgrade: %v", err)
 	}

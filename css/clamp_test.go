@@ -117,10 +117,10 @@ func TestParseClampFontSizeDegenerateMinAboveMax(t *testing.T) {
 // trigger mixes a percentage into a clamp() term the way vw/rem are used).
 func TestParseClampFontSizeInvalid(t *testing.T) {
 	for _, v := range []string{
-		"clamp(4rem,13vw)",       // only 2 args
+		"clamp(4rem,13vw)",            // only 2 args
 		"clamp(4rem,13vw,12rem,1rem)", // 4 args
-		"clamp(4rem,13vw,bogus)", // unparseable third term
-		"clamp(4rem,13vw,12rem", // unterminated paren
+		"clamp(4rem,13vw,bogus)",      // unparseable third term
+		"clamp(4rem,13vw,12rem",       // unterminated paren
 		"notclamp(4rem,13vw,12rem)",
 		"13vw", // not a clamp() call at all
 	} {

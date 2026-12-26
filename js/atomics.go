@@ -531,19 +531,28 @@ func (b *binder) atomicsWait(call goja.FunctionCall) goja.Value {
 	id, ch := sb.addWaiter(off)
 	sb.mu.Unlock()
 
-	if !hasTimeout {
-		<-ch
-		return b.vm.ToValue("ok")
+	var timedOut <-chan time.Time // nil, so never ready, without a timeout
+	if hasTimeout {
+		timedOut = time.After(timeout)
 	}
-	select {
-	case <-ch:
-		return b.vm.ToValue("ok")
-	case <-time.After(timeout):
-		sb.mu.Lock()
-		sb.removeWaiter(off, id)
-		sb.mu.Unlock()
-		return b.vm.ToValue("timed-out")
+	// vm.Interrupt does not reach a goroutine blocked here, only the script
+	// that resumes once this returns.
+	stopped := time.NewTicker(workerTickInterval)
+	defer stopped.Stop()
+	for waiting := true; waiting; {
+		select {
+		case <-ch:
+			return b.vm.ToValue("ok")
+		case <-timedOut:
+			waiting = false
+		case <-stopped.C:
+			waiting = b.interruptReason() == ""
+		}
 	}
+	sb.mu.Lock()
+	sb.removeWaiter(off, id)
+	sb.mu.Unlock()
+	return b.vm.ToValue("timed-out")
 }
 
 // atomicsNotify implements Atomics.notify(int32Array, index, count),
