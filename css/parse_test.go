@@ -784,6 +784,25 @@ func TestApplyNegativeSizes(t *testing.T) {
 	}
 }
 
+// TestUsableRatio: a ratio is usable when both its terms are positive numbers
+// and their quotient fits layout's arithmetic.
+func TestUsableRatio(t *testing.T) {
+	for _, tc := range []struct {
+		v    string
+		want float64
+		ok   bool
+	}{
+		{"1.5", 1.5, true}, {"16/9", 16.0 / 9, true}, {"3 / 2", 1.5, true},
+		{"0", 0, false}, {"0/2", 0, false}, {"1e999", 0, false},
+		{"2/0", 0, false}, {"1/1e999", 0, false},
+		{"1e300/1e-300", 0, false}, {"1e-300/1", 0, false},
+	} {
+		if r, ok := usableRatio(tc.v); r != tc.want || ok != tc.ok {
+			t.Errorf("usableRatio(%q) = %v, %v, want %v, %v", tc.v, r, ok, tc.want, tc.ok)
+		}
+	}
+}
+
 // TestApplyAspectRatio covers `aspect-ratio`'s own parseAspectRatio grammar:
 // a bare number, a "<W>/<H>" ratio, the values that mean no ratio, and invalid
 // ones, which leave the earlier declaration alone (see css.Style.AspectRatio's

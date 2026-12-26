@@ -1936,7 +1936,7 @@ func resolvedReplacedSize(st *css.Style, iw, ih, cw float64) (float64, float64) 
 	if !ratio || w == rw && ih == rh {
 		return w, ih // no ratio, or the natural size as it is
 	}
-	return w, rh * w / rw
+	return scaledToWidth(w, rw, rh)
 }
 
 // attrFloat reads a size attribute: 0 when there is none, or when it is not a

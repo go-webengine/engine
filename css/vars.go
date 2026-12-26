@@ -273,6 +273,31 @@ func splitVarArgs(inner string) (name, fallback string, hasFallback bool) {
 // "sidebar(") do not match. Nor does the text of a string, which from must not
 // be inside of.
 func findVarFunc(s string, from int) int {
+	pos := indexVarFunc(s, from)
+	if pos >= 0 && strings.ContainsAny(s[from:pos], `"'\`) {
+		return indexVarFuncUnquoted(s, from)
+	}
+	return pos
+}
+
+// indexVarFunc is findVarFunc for a text without strings or escapes.
+func indexVarFunc(s string, from int) int {
+	for i := from; ; {
+		j := indexFold(s[i:], "var(")
+		if j < 0 {
+			return -1
+		}
+		pos := i + j
+		if pos == 0 || !isIdentChar(s[pos-1]) {
+			return pos
+		}
+		i = pos + 1
+	}
+}
+
+// indexVarFuncUnquoted is findVarFunc for a text that may hold strings and
+// escapes, which it reads byte by byte to know where each string ends.
+func indexVarFuncUnquoted(s string, from int) int {
 	var quote byte
 	for i := from; i < len(s); i++ {
 		switch c := s[i]; {

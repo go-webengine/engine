@@ -115,14 +115,14 @@ func (e *Engine) loadIframe(ctx context.Context, baseURL string, n *dom.Node) *L
 	if err != nil {
 		return nil
 	}
-	return &LoadedImage{Size: e.iframeSize(w, h), Bitmap: img}
+	return &LoadedImage{Size: e.iframeSize([2]float64{float64(w), float64(h)}), Bitmap: img}
 }
 
 // iframeSize is the natural size, in the device px layout works in, of an
-// iframe whose attributes make it w x h CSS px.
-func (e *Engine) iframeSize(w, h int) [2]float64 {
+// iframe whose attributes give it css, in CSS px.
+func (e *Engine) iframeSize(css [2]float64) [2]float64 {
 	s := e.devScale()
-	return [2]float64{float64(w) * s, float64(h) * s}
+	return [2]float64{css[0] * s, css[1] * s}
 }
 
 // refreshIframeImages re-paints every ALREADY-LOADED iframe's CURRENT tree
@@ -144,9 +144,10 @@ func (e *Engine) iframeSize(w, h int) [2]float64 {
 // NOW STANDS, nothing more; the nested document's own JavaScript, if it is
 // ever rewritten here, stays exactly as this round found it: already run,
 // never re-run.
-func (e *Engine) refreshIframeImages(ctx context.Context, root *dom.Node, imgSize map[*dom.Node][2]float64, imgs map[*dom.Node]image.Image) {
+func (e *Engine) refreshIframeImages(ctx context.Context, root *dom.Node, sizes map[*dom.Node][2]float64, imgs map[*dom.Node]image.Image) {
 	static := *e
 	static.DisableJS = true
+	imgSize := map[*dom.Node][2]float64{} // in CSS px
 	var walk func(n *dom.Node)
 	walk = func(n *dom.Node) {
 		if n.Type == dom.Element && n.Tag == "iframe" {
@@ -156,7 +157,7 @@ func (e *Engine) refreshIframeImages(ctx context.Context, root *dom.Node, imgSiz
 					nested := withIframeDepth(ctx, maxIframeDepth)
 					doc := &Document{URL: n.IframeURL, Root: n.IframeDoc}
 					if img, _, err := static.RenderDocument(nested, doc, image.Rect(0, 0, w, h)); err == nil {
-						imgSize[n] = e.iframeSize(w, h)
+						imgSize[n] = [2]float64{float64(w), float64(h)}
 						imgs[n] = img
 					}
 				}
@@ -173,4 +174,7 @@ func (e *Engine) refreshIframeImages(ctx context.Context, root *dom.Node, imgSiz
 		}
 	}
 	walk(root)
+	for n, css := range imgSize {
+		sizes[n] = e.iframeSize(css)
+	}
 }

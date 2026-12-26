@@ -167,6 +167,11 @@ func (l *layouter) hasDirectText(node *dom.Node) bool {
 // mainBaseRow returns an item's hypothetical main content size along a row (cw is
 // the container content width, used to resolve percentages).
 func (it *flexItem) mainBaseRow(l *layouter, cw float64) float64 {
+	if it.st.FlexBasis.Auto && it.st.Width.Auto {
+		if iw, ih, ok := l.replacedSize(it.node); ok {
+			return l.autoReplacedWidth(it.lst, iw, ih)
+		}
+	}
 	switch {
 	case !it.st.FlexBasis.Auto:
 		v := it.st.FlexBasis.Resolve(cw)
@@ -181,9 +186,6 @@ func (it *flexItem) mainBaseRow(l *layouter, cw float64) float64 {
 		}
 		return math.Max(v, 0)
 	default:
-		if iw, ih, ok := l.replacedSize(it.node); ok {
-			return l.autoReplacedWidth(it.lst, iw, ih)
-		}
 		return math.Max(l.preferredWidth(it.node, it.st)-it.hEdges, 0)
 	}
 }

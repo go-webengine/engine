@@ -48,10 +48,22 @@ func (l *layouter) autoReplacedWidth(st *css.Style, iw, ih float64) float64 {
 // replaced element of natural size iw x ih: the aspect-ratio of its style, else
 // its natural one, if it has one (CSS Sizing 4, aspect-ratio).
 func replacedRatio(st *css.Style, iw, ih float64) (rw, rh float64, ok bool) {
-	if st.AspectRatio > 0 {
+	if st != nil && st.AspectRatio > 0 {
 		return st.AspectRatio, 1, true
 	}
-	return iw, ih, iw > 0 && ih > 0
+	if st == nil || iw <= 0 || ih <= 0 {
+		return iw, ih, false // no style to size it with, or no ratio of its own
+	}
+	return iw, ih, true
+}
+
+// scaledToWidth is the size iw x ih scaled to the width w, its ratio kept. The
+// size it already has is returned as it is, not as ih * w / iw rounds it.
+func scaledToWidth(w, iw, ih float64) (float64, float64) {
+	if w == iw {
+		return iw, ih
+	}
+	return w, ih * w / iw
 }
 
 // isolatedWidth is the content width to lay node out at with layoutIsolated,
@@ -111,18 +123,20 @@ func (l *layouter) replacedHeight(iw, ih, w float64) float64 {
 }
 
 // replacedContribution is the max-content and min-content width of a replaced
-// element's border box: it has no line to break. A percentage has nothing to be
-// a percentage of here (l.cbH is not yet that of node's containing block): a
-// size is then auto, and a bound does not apply.
+// element's content box: it has no line to break. It is 0 for any other node. A
+// percentage has nothing to be a percentage of here (l.cbH is not yet that of
+// node's containing block): a size is then auto, and a bound does not apply.
 func (l *layouter) replacedContribution(node *dom.Node, st *css.Style) float64 {
-	c := *st
-	for _, p := range []*css.Length{&c.Width, &c.MinWidth, &c.MaxWidth, &c.Height} {
-		if p.IsPercent {
-			*p = css.Length{Auto: true}
+	if _, _, ok := l.replacedSize(node); ok {
+		c := *st
+		for _, p := range []*css.Length{&c.Width, &c.MinWidth, &c.MaxWidth, &c.Height} {
+			if p.IsPercent {
+				*p = css.Length{Auto: true}
+			}
 		}
+		return l.isolatedWidth(node, &c, 0, 0)
 	}
-	iw, _ := l.imageSize(node)
-	return l.isolatedWidth(node, &c, 0, iw) + horizontalEdges(st)
+	return 0
 }
 
 func horizontalEdges(st *css.Style) float64 {

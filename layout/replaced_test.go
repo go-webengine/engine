@@ -203,19 +203,66 @@ func TestReplacedContributionBorderBox(t *testing.T) {
 	l := &layouter{}
 	st := &css.Style{BoxSizing: css.BorderBox, Width: css.Length{Px: 80}, Height: css.Length{Auto: true},
 		MaxWidth: css.Length{Auto: true}, Padding: css.Edges{Left: 10, Right: 10}}
-	assertF(t, "explicit", l.replacedContribution(n, st), 80)
+	check := func(what string, want float64) {
+		t.Helper()
+		assertF(t, what+": content box", l.replacedContribution(n, st), want-20)
+		assertF(t, what+": max-content", l.preferredWidth(n, st), want)
+		assertF(t, what+": min-content", l.minContentWidth(n, st), want)
+	}
+	check("explicit", 80)
 	st.Width = css.Length{Px: 5}
-	assertF(t, "narrower than its padding", l.replacedContribution(n, st), 20)
+	check("narrower than its padding", 20)
 	st.Width = css.Length{Auto: true}
-	assertF(t, "auto", l.replacedContribution(n, st), 120)
+	check("auto", 120)
 	st.Width = css.Length{Px: 50, IsPercent: true}
-	assertF(t, "percentage", l.replacedContribution(n, st), 120)
+	check("percentage", 120)
 	st.BoxSizing, st.Width = css.ContentBox, css.Length{Px: 80}
-	assertF(t, "content-box", l.replacedContribution(n, st), 100)
+	check("content-box", 100)
 	st.MaxWidth = css.Length{Px: 50}
-	assertF(t, "max-width", l.replacedContribution(n, st), 70)
+	check("max-width", 70)
 	st.MaxWidth = css.Length{Px: 50, IsPercent: true}
-	assertF(t, "percentage max-width", l.replacedContribution(n, st), 100)
+	check("percentage max-width", 100)
+	// Another node contributes nothing as a replaced element.
+	assertF(t, "body", l.replacedContribution(firstTag(root, "body"), st), 0)
+}
+
+// TestReplacedRatio: the aspect-ratio of the style comes first, and there is no
+// ratio without a style or with an empty natural size.
+func TestReplacedRatio(t *testing.T) {
+	plain, square := &css.Style{}, &css.Style{AspectRatio: 1}
+	for _, tc := range []struct {
+		what   string
+		st     *css.Style
+		iw, ih float64
+		rw, rh float64
+		ok     bool
+	}{
+		{"natural", plain, 100, 50, 100, 50, true},
+		{"aspect-ratio", square, 100, 50, 1, 1, true},
+		{"aspect-ratio, no natural size", square, 0, 0, 1, 1, true},
+		{"no style", nil, 100, 50, 100, 50, false},
+		{"no width", plain, 0, 50, 0, 50, false},
+		{"no height", plain, 100, 0, 100, 0, false},
+	} {
+		if rw, rh, ok := replacedRatio(tc.st, tc.iw, tc.ih); rw != tc.rw || rh != tc.rh || ok != tc.ok {
+			t.Errorf("%s: got %v, %v, %v, want %v, %v, %v", tc.what, rw, rh, ok, tc.rw, tc.rh, tc.ok)
+		}
+	}
+}
+
+// TestScaledToWidth: a size scaled to the width it has does not go through
+// ih * w / iw, which can round it.
+func TestScaledToWidth(t *testing.T) {
+	if w, h := scaledToWidth(50, 100, 60); w != 50 || h != 30 {
+		t.Errorf("halved: got %v x %v, want 50 x 30", w, h)
+	}
+	iw, ih := 3.0, 0.1
+	if p := ih * iw; p/iw == ih {
+		t.Fatal("this size does not round: the case below checks nothing")
+	}
+	if w, h := scaledToWidth(iw, iw, ih); w != iw || h != ih {
+		t.Errorf("same width: got %v x %v, want %v x %v", w, h, iw, ih)
+	}
 }
 
 // TestReplacedSizeOfOtherNodes: only a replaced element has a natural size,

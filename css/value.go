@@ -2289,23 +2289,44 @@ func parseAspectRatio(v string) (float64, bool) {
 		v, auto = strings.Join(f[:len(f)-1], " "), true
 	}
 	w, h, two := strings.Cut(v, "/")
-	wf, ok := parseRatioNumber(w)
+	_, ok := parseRatioNumber(w)
 	if !ok {
 		return 0, false
 	}
-	hf := 1.0
 	if two {
-		if hf, ok = parseRatioNumber(h); !ok {
+		if _, ok = parseRatioNumber(h); !ok {
 			return 0, false
 		}
 	}
 	// A degenerate ratio, 0 or infinite, behaves as auto (CSS Sizing 4 §4.1, CSS
 	// Values 4 §5.7). The 32-bit limit is this engine's own: a finite ratio
 	// beyond it would turn a size into one no box can have.
-	if r := wf / hf; !auto && r >= 1.0/math.MaxInt32 && r <= math.MaxInt32 {
+	if r, _ := usableRatio(v); !auto && r >= 1.0/math.MaxInt32 && r <= math.MaxInt32 {
 		return r, true
 	}
 	return 0, true
+}
+
+// usableRatio returns the ratio of a valid <ratio>, and false for a degenerate
+// one: a side that is 0 or too large for a float64, or a quotient out of range
+// though both sides are in it, as 1e300/1e-300 is.
+func usableRatio(v string) (float64, bool) {
+	w, h, ok := strings.Cut(v, "/")
+	wf, err := strconv.ParseFloat(trimCSSSpace(w), 64)
+	if err != nil || wf <= 0 {
+		return 0, false
+	}
+	if !ok {
+		return wf, true
+	}
+	hf, err := strconv.ParseFloat(trimCSSSpace(h), 64)
+	if err != nil || hf <= 0 {
+		return 0, false
+	}
+	if r := wf / hf; r >= 1.0/math.MaxInt32 && r <= math.MaxInt32 {
+		return r, true
+	}
+	return 0, false
 }
 
 // parseRatioNumber parses one side of a <ratio>, a number that is not negative.

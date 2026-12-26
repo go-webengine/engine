@@ -1008,6 +1008,22 @@ func paintItem(dst *image.RGBA, pp *painter.PixelPainter, it *layout.InlineItem,
 	if it.Style != nil && it.Style.Visibility != css.VisibilityVisible {
 		return
 	}
+	if paintImageItem(dst, it, imgs, clip) {
+		return
+	}
+	if it.FormControl != nil {
+		paintFormControl(dst, pp, it, f, imgs, bgImgs, clip)
+		return
+	}
+	if it.Text == "" || it.Style == nil {
+		return
+	}
+	drawTextAt(dst, pp, f, it.Style, it.Text, it.X, int(it.Y+it.Ascent), it.Style.Color, clip)
+}
+
+// paintImageItem draws it, clipped to clip, when it is an image, and reports
+// whether it is one. An image that was not loaded draws nothing.
+func paintImageItem(dst *image.RGBA, it *layout.InlineItem, imgs map[*dom.Node]image.Image, clip image.Rectangle) bool {
 	if it.Image != nil {
 		if src, ok := imgs[it.Image]; ok {
 			// Every <img> — block or inline — is represented as an InlineItem,
@@ -1051,27 +1067,20 @@ func paintItem(dst *image.RGBA, pp *painter.PixelPainter, it *layout.InlineItem,
 				ox := int(it.X) + int(math.Round((bw-tw)/2))
 				oy := int(it.Y) + int(math.Round((bh-th)/2))
 				blitTileClipped(dst, tile, ox, oy, bx, 0, clip)
-				return
+				return true
 			}
 			tw, th := int(math.Round(it.Width)), int(math.Round(it.LineHeight))
 			if tw <= 0 || th <= 0 {
-				return // no area to draw in (`width: 0`), whatever the bitmap's own size
+				return true // no area to draw in (`width: 0`), whatever the bitmap's own size
 			}
 			if tw != src.Bounds().Dx() || th != src.Bounds().Dy() {
 				src = scaleTile(src, tw, th, bgMode(it.Style))
 			}
 			blitImage(dst, src, int(it.X), int(it.Y), clip)
 		}
-		return
+		return true
 	}
-	if it.FormControl != nil {
-		paintFormControl(dst, pp, it, f, imgs, bgImgs, clip)
-		return
-	}
-	if it.Text == "" || it.Style == nil {
-		return
-	}
-	drawTextAt(dst, pp, f, it.Style, it.Text, it.X, int(it.Y+it.Ascent), it.Style.Color, clip)
+	return false
 }
 
 // drawText draws s left-aligned with its baseline at (x, baseline) in col, at
