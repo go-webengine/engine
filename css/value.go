@@ -1344,9 +1344,9 @@ type Style struct {
 	//
 	// What layout.layoutMultiCol actually models, deliberately narrower than
 	// the full spec, is exactly what that one confirmed trigger needs: N
-	// columns of even width, each in-flow ELEMENT child of the container
-	// (never a bare text node — no confirmed trigger mixes one into a
-	// columns container) placed as a single ATOMIC unit into whichever
+	// columns of even width, each in-flow block-level child of the container,
+	// and each line of the text placed directly in it, placed as a single
+	// ATOMIC unit into whichever
 	// column a simple cumulative-height greedy pass assigns it to, never
 	// split across two columns even when a single child is themselves taller
 	// than a whole column (the same "atomic child, no fragmentation"
