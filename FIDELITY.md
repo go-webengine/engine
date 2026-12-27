@@ -18,6 +18,13 @@ The committed PNGs under `testdata/renders/` back every claim here. Reproduce
 them with the commands at the bottom. The measured-vs-Chrome numbers live in
 [`bench/REPORT.md`](bench/REPORT.md).
 
+## 2026-12-27 — `outerHTML` can be set, and `insertAdjacentHTML` throws
+
+- **Setting `outerHTML`**: the assignment was ignored. It now replaces the element with the parsed source, as the HTML standard says, in the document, in a fragment and in a shadow tree. An element without a parent is left alone, and replacing the root element of a document throws `NoModificationAllowedError`.
+- **`insertAdjacentHTML` errors**: `beforebegin` and `afterend` on an element without a parent, or on the root element, throw `NoModificationAllowedError`, and an unknown position throws `SyntaxError`. The first and the last did nothing, and the root element received a sibling.
+- **`null`**: `innerHTML = null` and `outerHTML = null` mean the empty string. `innerHTML = null` wrote the word `null`.
+- **`MutationObserver`**: both calls now queue a `childList` record. Setting the `innerHTML` or the `textContent` of an element still queues none.
+
 ## 2026-12-27 — `innerHTML` returns style sheets and scripts unescaped
 
 - **Reading `innerHTML` and `outerHTML`**: the text of a `<style>` or a `<script>` was escaped like that of a paragraph, so `ul > li` was returned as `ul &gt; li`, and writing the result back broke the style sheet: `el.innerHTML = el.innerHTML` was enough. The text of `<style>`, `<script>`, `<xmp>`, `<iframe>`, `<noembed>`, `<noframes>`, `<noscript>` and `<plaintext>` is now returned as it is, as the HTML standard says. In an `<svg>` or a formula, where these are ordinary elements, it is still escaped.
@@ -26,7 +33,7 @@ them with the commands at the bottom. The measured-vs-Chrome numbers live in
 ## 2026-12-27 — `innerHTML` is parsed in the context of its element
 
 - **`innerHTML` and `insertAdjacentHTML`**: the source was always parsed as if it were inside a `<body>`. `tbody.innerHTML = '<tr><td>1</td></tr>'` lost the row and the cell and kept only the text `1`. The source is now parsed as the content of the element that receives it, as the HTML standard says. This repairs rows, cells and columns written into a table, rows written into a `<template>`, tags written into a `<textarea>`, `<title>`, `<style>` or `<script>`, which are text there, and sibling shapes such as `<path/><rect/>` written into an `<svg>`. A shadow root uses its host as the context.
-- **Limits**: an SVG element made with `createElementNS` and not yet inserted into an `<svg>` still has its source parsed as HTML. An `<input>` written into a `<select>` is kept, as Chromium does, where the HTML standard drops it; an inner `<select>` is kept too, where both drop it. `insertAdjacentHTML('beforebegin', …)` and `'afterend'` on an element without a parent insert nothing, where a browser throws.
+- **Limits**: an SVG element made with `createElementNS` and not yet inserted into an `<svg>` still has its source parsed as HTML. An `<input>` written into a `<select>` is kept, as Chromium does, where the HTML standard drops it; an inner `<select>` is kept too, where both drop it.
 
 ## 2026-12-27 — `:scope` matches
 
