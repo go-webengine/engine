@@ -332,7 +332,7 @@ func (a attrMatch) matches(n *dom.Node) bool {
 // an explicit host parameter) can supply. Every call site that might see a
 // Host compound without host context (a ":not()" argument, a plain
 // document-wide selector, querySelector) is therefore safe by construction.
-func (c compound) matches(n *dom.Node) bool {
+func (c *compound) matches(n *dom.Node) bool {
 	// A pseudo-element targets a generated box, not this element; since the engine
 	// only synthesises a box for ::before/::after (via MatchesPseudoElement,
 	// never through this ordinary entry point), every other compound carrying
@@ -347,7 +347,7 @@ func (c compound) matches(n *dom.Node) bool {
 // matchesBase is matches without the PseudoElement short-circuit, for
 // MatchesPseudoElement to check a ::before/::after compound's OTHER
 // constraints (tag/class/attrs/…) against the real originating element.
-func (c compound) matchesBase(n *dom.Node) bool {
+func (c *compound) matchesBase(n *dom.Node) bool {
 	if n.Type != dom.Element {
 		return false
 	}
@@ -488,7 +488,7 @@ func (c compound) matchesBase(n *dom.Node) bool {
 // host — Selector.Matches(n) is exactly MatchesHost(n, nil), so a host of nil
 // makes a Host or Part compound fail (via their own guards) and every other
 // compound behave exactly as before this existed.
-func (c compound) matchesHost(n, host *dom.Node) bool {
+func (c *compound) matchesHost(n, host *dom.Node) bool {
 	if c.Part != "" {
 		if host == nil {
 			return false
@@ -648,7 +648,7 @@ func (s Selector) MatchesPseudoElement(n *dom.Node, which string) bool {
 	if len(s.parts) == 0 {
 		return false
 	}
-	key := s.parts[len(s.parts)-1]
+	key := &s.parts[len(s.parts)-1]
 	if !key.PseudoElement || key.PseudoElementName != which {
 		return false
 	}
@@ -668,7 +668,7 @@ func (s Selector) MatchesHost(n, host *dom.Node) bool {
 	if len(s.parts) == 0 {
 		return false
 	}
-	key := s.parts[len(s.parts)-1]
+	key := &s.parts[len(s.parts)-1]
 	if !key.matchesHost(n, host) {
 		return false
 	}
@@ -701,7 +701,7 @@ func (s Selector) matchLeft(i int, matched, host *dom.Node) bool {
 		return true
 	}
 	comb := s.combs[i] // combinator between parts[i] and parts[i+1]
-	part := s.parts[i]
+	part := &s.parts[i]
 	switch comb {
 	case combChild:
 		if p := elementParent(matched); p != nil {
@@ -981,14 +981,14 @@ func (h hasRelative) matches(n *dom.Node) bool {
 			}
 		}
 	default: // hasDescendant
-		return hasMatchingDescendant(n, h.sel)
+		return hasMatchingDescendant(n, &h.sel)
 	}
 	return false
 }
 
 // hasMatchingDescendant reports whether any descendant of n (at any depth)
 // matches sel — the bare ":has(X)" form.
-func hasMatchingDescendant(n *dom.Node, sel compound) bool {
+func hasMatchingDescendant(n *dom.Node, sel *compound) bool {
 	for _, c := range n.Children {
 		if c.Type != dom.Element {
 			continue
