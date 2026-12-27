@@ -18,6 +18,12 @@ The committed PNGs under `testdata/renders/` back every claim here. Reproduce
 them with the commands at the bottom. The measured-vs-Chrome numbers live in
 [`bench/REPORT.md`](bench/REPORT.md).
 
+## 2026-12-27 — text placed directly in a grid or in columns is drawn
+
+- **Grid**: text written directly in a `display: grid` container, outside any element, was missing from the render. Each run of such text is now an anonymous grid item (CSS Grid 1 §6): it takes a cell of its own. A run of white space alone is not an item.
+- **Columns**: text written directly in a `column-count`, `column-width` or `columns` container was missing too. It is now drawn, in the same lines as the inline elements next to it (CSS 2.1 §9.2.1.1), and its lines are shared out between the columns. Inline elements used to be placed one by one, each as a block; they now stay in the line.
+- **Limits**: a child element that is a block, such as a `<p>`, is still placed whole in one column, whatever its height.
+
 ## 2026-12-27 — the box of an inline element is as tall as its font
 
 - **Inline boxes**: the background, border and padding of a `<span>`, `<a>`, `<code>`… now start at the top and bottom of the element's content area: the ascent and natural height of its own font (CSS 2.1 §10.6.1). They used to follow the `line-height`, and the content. With `line-height: 1.6` a highlight was too tall. With `line-height: 1` it could be shorter than the letters. A larger word or a picture inside the element stretched its background. Images and PDF are both concerned, and the height of the lines does not change.

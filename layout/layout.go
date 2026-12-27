@@ -31,6 +31,9 @@ type layouter struct {
 	// one each time. Node identity matters here exactly as it does for any
 	// other node: it is the map key the style map (l.sm) itself uses.
 	pseudoNodes map[*css.Style]*dom.Node
+	// anonNodes does the same for the anonymous blocks wrapLooseText builds,
+	// keyed by the first node each one wraps.
+	anonNodes map[*dom.Node]*dom.Node
 	// outOfFlow collects absolutely/fixed-positioned elements encountered during
 	// the in-flow pass (and while laying out other positioned subtrees). They are
 	// placed against their containing block after the in-flow layout.

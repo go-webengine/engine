@@ -613,14 +613,15 @@ func (e *Engine) finishSettle(ctx context.Context, doc *Document, vpW, vpH int, 
 // per-InlineItem style) is carried on InlineItem.Style rather than the
 // enclosing box's Style, so line items need the same treatment as boxes for a
 // dark-mode class toggle to actually recolor rendered text. A node with no
-// entry in sm (e.g. an anonymous box, or a synthetic item with no originating
-// element) keeps its current Style.
+// entry in sm (e.g. a synthetic item with no originating element) keeps its
+// current Style, except the anonymous block around loose text, which takes its
+// style from its parent.
 func reskin(box *layout.Box, sm css.StyleMap) {
 	if box == nil {
 		return
 	}
 	if box.Node != nil {
-		if st, ok := sm[box.Node]; ok {
+		if st, ok := styleIn(sm, box.Node); ok {
 			box.Style = st
 			if box.Marker != nil {
 				box.Marker.Style = st
@@ -632,7 +633,7 @@ func reskin(box *layout.Box, sm css.StyleMap) {
 			if item.Node == nil {
 				continue
 			}
-			if st, ok := sm[item.Node]; ok {
+			if st, ok := styleIn(sm, item.Node); ok {
 				item.Style = st
 			}
 		}
@@ -640,6 +641,21 @@ func reskin(box *layout.Box, sm css.StyleMap) {
 	for _, child := range box.Children {
 		reskin(child, sm)
 	}
+}
+
+// styleIn returns n's style in sm. An anonymous block is made by one layout
+// pass and unknown to the style map of another: its style is derived from its
+// parent's, as layout does.
+func styleIn(sm css.StyleMap, n *dom.Node) (*css.Style, bool) {
+	if n.Tag != layout.AnonymousTag {
+		st, ok := sm[n]
+		return st, ok
+	}
+	st, ok := sm[n.Parent]
+	if ok {
+		st = st.AnonymousBlock()
+	}
+	return st, ok
 }
 
 // linkKey is a digest of the document's stylesheet <link> hrefs (in order), used

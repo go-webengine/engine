@@ -11,12 +11,16 @@ import (
 )
 
 // layoutMultiCol lays a `column-count`/`column-width`/`columns` block
-// container's in-flow ELEMENT children out into N columns side by side — see
+// container's in-flow children out into N columns side by side — see
 // css.Style.ColumnCount/ColumnWidth's own doc comment for the exact,
 // deliberately narrow subset of the real spec this models (no column-span,
 // no column-rule painting, no true balancing, no fragmenting a single
 // child's own internal content across columns) and the one confirmed
 // real-world trigger (pkg.go.dev's own `.UnitFiles-fileList`).
+//
+// The container's own text and inline-level children are wrapped in anonymous
+// blocks (see wrapLooseText), and those do break between two lines (see
+// splitLines).
 //
 // Each child is laid out exactly ONCE, at the real column width, inside a
 // throwaway single-column bfc — this gives every child its correct final
@@ -34,13 +38,9 @@ func (l *layouter) layoutMultiCol(box *Box, node *dom.Node, st *css.Style, cx, c
 
 	var children []*dom.Node
 	var styles []*css.Style
-	for _, c := range l.renderedChildren(node) {
-		// Only element children participate — a multicol container's own
-		// bare text (an anonymous block per spec) has no confirmed trigger
-		// mixing it into a columns container, unlike flex's own equivalent
-		// case (see flex's own doc comment); left as ordinary single-column
-		// content would require falling back entirely, so it is simply
-		// skipped here rather than guessed at.
+	for _, c := range l.wrapLooseText(node, st, true) {
+		// Loose text comes wrapped in an anonymous block: what is left here
+		// that is no element is a comment.
 		if c.Type != dom.Element {
 			continue
 		}
@@ -60,9 +60,9 @@ func (l *layouter) layoutMultiCol(box *Box, node *dom.Node, st *css.Style, cx, c
 	}
 
 	local := &bfc{}
-	boxes := make([]*Box, len(children))
+	boxes := make([]*Box, 0, len(children))
 	for i, c := range children {
-		boxes[i] = l.place(c, styles[i], 0, colW, local)
+		boxes = append(boxes, splitLines(l.place(c, styles[i], 0, colW, local))...)
 	}
 	total := local.y + math.Max(local.carry, 0)
 	target := total / float64(count)

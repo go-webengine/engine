@@ -87,18 +87,12 @@ func TestResolveColumnsNeitherSetIsOneColumn(t *testing.T) {
 // real trigger's own list of short, roughly-equal-height <li> filenames.
 func col(text string) string { return `<div>` + text + `</div>` }
 
-// TestMultiColSkipsBareTextChildren confirms the disclosed scope limit on a
-// multicol container's own bare text (see layoutMultiCol's own doc comment):
-// unlike flex's real anonymous-flex-item handling for the identical shape,
-// a text node alongside element children is simply skipped, not laid out as
-// an extra column item.
-func TestMultiColSkipsBareTextChildren(t *testing.T) {
+// TestMultiColKeepsBareTextChildren confirms that a text node alongside
+// element children is laid out in a box of its own, before them.
+func TestMultiColKeepsBareTextChildren(t *testing.T) {
 	src := `<html><body style="margin:0"><div style="width:200px;column-count:2">` +
-		`loose text` + col("a") + col("b") + `</div></body></html>`
-	div := findBox(layoutHTML(t, src, 1024), "div")
-	if len(div.Children) != 2 {
-		t.Fatalf("expected 2 element children (bare text skipped), got %d", len(div.Children))
-	}
+		`loose` + col("a") + col("b") + `</div></body></html>`
+	assertTexts(t, childTexts(t, src), "loose", "a", "b")
 }
 
 // TestResolveColumnsNegativeWidthClampsToZero covers the "requested count

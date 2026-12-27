@@ -59,7 +59,7 @@ func BuildIndex(root *Box) map[*dom.Node]Rect {
 
 	var visit func(b *Box)
 	visit = func(b *Box) {
-		if b.Node != nil && b.Node.Type == dom.Element {
+		if b.Node != nil && isPageElement(b.Node) {
 			idx[b.Node] = Rect{X: b.X, Y: b.Y, W: b.W, H: b.H}
 			block[b.Node] = true
 		}
@@ -69,7 +69,7 @@ func BuildIndex(root *Box) map[*dom.Node]Rect {
 				// Attribute the fragment to its originating element and every inline
 				// ancestor up to (but not into) the nearest element that owns a block
 				// box — that block box already carries its own authoritative rect.
-				for e := it.Node; e != nil && e.Type == dom.Element; e = elementParent(e) {
+				for e := it.Node; e != nil && isPageElement(e); e = elementParent(e) {
 					if block[e] {
 						break
 					}
@@ -105,6 +105,14 @@ func BuildIndex(root *Box) map[*dom.Node]Rect {
 	}
 	visit(root)
 	return idx
+}
+
+// isPageElement reports whether n is an element of the page, as opposed to the
+// node of an anonymous block, which scripts and hit tests must never see. The
+// container of such a block always has a box of its own, so an inline fragment
+// loses nothing by stopping there.
+func isPageElement(n *dom.Node) bool {
+	return n.Type == dom.Element && n.Tag != AnonymousTag
 }
 
 // itemRect is the border-box rect of one inline item (a word, image or break).

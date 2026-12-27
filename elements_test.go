@@ -64,6 +64,47 @@ func TestElementAtResolvesMostSpecificNestedElement(t *testing.T) {
 	}
 }
 
+// Text placed directly in a grid or in columns is laid out in an anonymous
+// box. That box is no element of the page: a click on the text must reach the
+// container, and the element index must not list it.
+func TestClickOnLooseTextReachesItsContainer(t *testing.T) {
+	for _, display := range []string{"display:grid", "column-count:2"} {
+		t.Run(display, func(t *testing.T) {
+			live := openFixture(t, New(), `<html><body>
+				<div id="host" style="`+display+`;width:200px">loose text<p>a paragraph</p>more text</div>
+				<script>
+					var target = "none";
+					document.addEventListener("click", function (e) {
+						target = e.target.tagName + "#" + e.target.id;
+					});
+				</script>
+			</body></html>`, image.Rect(0, 0, 300, 300))
+
+			elems := live.Elements()
+			for n := range elems {
+				if n.Tag == layout.AnonymousTag {
+					t.Error("the element index lists an anonymous box")
+				}
+			}
+			host := elems[findByID(live.Document().Root, "host")]
+			n, ok := live.ElementAt(image.Pt(int(host.X)+5, int(host.Y)+8))
+			if !ok {
+				t.Fatal("ElementAt on the loose text: want a hit")
+			}
+			if _, _, _, err := live.Click(context.Background(), n); err != nil {
+				t.Fatal(err)
+			}
+			got, err := live.Eval("target")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != "DIV#host" {
+				t.Errorf("click target = %v, want DIV#host", got)
+			}
+		})
+	}
+}
+
 func TestElementAtMissReportsFalse(t *testing.T) {
 	live := openFixture(t, New(), `<html><body>
 		<div id="box" style="width:10px;height:10px"></div>

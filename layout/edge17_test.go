@@ -110,14 +110,13 @@ func TestFlexAlignContentSpaceEvenly(t *testing.T) {
 
 // ---- grid edge cases -------------------------------------------------------
 
-func TestGridSkipsTextAndHiddenChildren(t *testing.T) {
-	// Whitespace/text nodes and display:none children are not grid items.
+func TestGridSkipsHiddenChildren(t *testing.T) {
+	// Loose text is an anonymous grid item; a display:none child is none.
 	src := `<html><body style="margin:0"><div style="display:grid;grid-template-columns:100px 100px">` +
 		"text\n" + `<div>A</div><div style="display:none">X</div><div>B</div></div></body></html>`
 	g := findBox(layoutHTML(t, src, 400), "div")
-	if len(g.Children) != 2 {
-		t.Fatalf("grid items = %d want 2", len(g.Children))
-	}
+	assertTexts(t, childTexts(t, src), "text", "A", "B")
+	assertF(t, "B wraps to the second row", g.Children[2].X, 0)
 }
 
 func TestGridImpliedColumnsFromLines(t *testing.T) {

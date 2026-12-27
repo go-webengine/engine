@@ -102,10 +102,11 @@ func (l *layouter) grid(box *Box, node *dom.Node, st *css.Style, cx, cw, top flo
 	return total
 }
 
-// gridItems collects the element children acting as grid items.
+// gridItems collects the children acting as grid items: the elements, and an
+// anonymous block around each run of loose text (see wrapLooseText).
 func (l *layouter) gridItems(node *dom.Node) []*gridItem {
 	var out []*gridItem
-	for _, c := range l.renderedChildren(node) {
+	for _, c := range l.wrapLooseText(node, l.sm[node], false) {
 		if c.Type != dom.Element {
 			continue
 		}
