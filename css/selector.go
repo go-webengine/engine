@@ -248,6 +248,13 @@ type compound struct {
 	// shape (a list of simple/compound selectors, here to be MATCHED rather
 	// than negated).
 	HostSelector []compound
+	// Scope is the element that ":scope" or "&" stands for, nil without them
+	// (see scope.go).
+	Scope *dom.Node
+	// ScopePseudo reports that the compound has ":scope" itself. "&" alone adds
+	// no specificity: outside of a nested rule it counts for zero
+	// (https://www.w3.org/TR/css-nesting-1/).
+	ScopePseudo bool
 	// Part is the argument of "::part(<name>)" — this compound's OWN
 	// tag/class/id/attrs must match the enclosing shadow tree's HOST element
 	// (exactly like a Host compound), while separately requiring the
@@ -329,7 +336,7 @@ func (a attrMatch) matches(n *dom.Node) bool {
 // an explicit host parameter) can supply. Every call site that might see a
 // Host compound without host context (a ":not()" argument, a plain
 // document-wide selector, querySelector) is therefore safe by construction.
-func (c compound) matches(n *dom.Node) bool {
+func (c *compound) matches(n *dom.Node) bool {
 	// A pseudo-element targets a generated box, not this element; since the engine
 	// only synthesises a box for ::before/::after (via MatchesPseudoElement,
 	// never through this ordinary entry point), every other compound carrying
@@ -344,7 +351,7 @@ func (c compound) matches(n *dom.Node) bool {
 // matchesBase is matches without the PseudoElement short-circuit, for
 // MatchesPseudoElement to check a ::before/::after compound's OTHER
 // constraints (tag/class/attrs/…) against the real originating element.
-func (c compound) matchesBase(n *dom.Node) bool {
+func (c *compound) matchesBase(n *dom.Node) bool {
 	if n.Type != dom.Element {
 		return false
 	}
@@ -365,6 +372,9 @@ func (c compound) matchesBase(n *dom.Node) bool {
 	// element parent either, but the root of a document is never in a shadow
 	// tree, and has the document for parent.
 	if c.Root && (n.ShadowHost != nil || n.Parent == nil) {
+		return false
+	}
+	if c.Scope != nil && !c.inScope(n) {
 		return false
 	}
 	if c.Tag != "" && c.Tag != n.Tag {
@@ -482,7 +492,7 @@ func (c compound) matchesBase(n *dom.Node) bool {
 // host — Selector.Matches(n) is exactly MatchesHost(n, nil), so a host of nil
 // makes a Host or Part compound fail (via their own guards) and every other
 // compound behave exactly as before this existed.
-func (c compound) matchesHost(n, host *dom.Node) bool {
+func (c *compound) matchesHost(n, host *dom.Node) bool {
 	if c.Part != "" {
 		if host == nil {
 			return false
@@ -540,6 +550,9 @@ func (c compound) specificity() (idCount, classCount, tagCount int) {
 	classCount = len(c.Classes)
 	if c.Root {
 		classCount++ // a pseudo-class contributes class-level specificity
+	}
+	if c.ScopePseudo {
+		classCount++ // ":scope" is a pseudo-class too
 	}
 	if c.Dynamic {
 		classCount++ // a dynamic pseudo-class also contributes class-level weight
@@ -639,7 +652,7 @@ func (s Selector) MatchesPseudoElement(n *dom.Node, which string) bool {
 	if len(s.parts) == 0 {
 		return false
 	}
-	key := s.parts[len(s.parts)-1]
+	key := &s.parts[len(s.parts)-1]
 	if !key.PseudoElement || key.PseudoElementName != which {
 		return false
 	}
@@ -659,7 +672,7 @@ func (s Selector) MatchesHost(n, host *dom.Node) bool {
 	if len(s.parts) == 0 {
 		return false
 	}
-	key := s.parts[len(s.parts)-1]
+	key := &s.parts[len(s.parts)-1]
 	if !key.matchesHost(n, host) {
 		return false
 	}
@@ -692,7 +705,7 @@ func (s Selector) matchLeft(i int, matched, host *dom.Node) bool {
 		return true
 	}
 	comb := s.combs[i] // combinator between parts[i] and parts[i+1]
-	part := s.parts[i]
+	part := &s.parts[i]
 	switch comb {
 	case combChild:
 		if p := elementParent(matched); p != nil {
@@ -948,7 +961,7 @@ const (
 // compound the related element(s) must match.
 type hasRelative struct {
 	kind hasKind
-	sel  compound
+	sel  *compound
 }
 
 // matches reports whether any element in n's relationship (per kind) matches
@@ -979,7 +992,7 @@ func (h hasRelative) matches(n *dom.Node) bool {
 
 // hasMatchingDescendant reports whether any descendant of n (at any depth)
 // matches sel — the bare ":has(X)" form.
-func hasMatchingDescendant(n *dom.Node, sel compound) bool {
+func hasMatchingDescendant(n *dom.Node, sel *compound) bool {
 	for _, c := range n.Children {
 		if c.Type != dom.Element {
 			continue
@@ -1018,7 +1031,7 @@ func parseHasSelectorList(arg string, depth int) []hasRelative {
 		if !ok || sel.Dynamic {
 			continue
 		}
-		out = append(out, hasRelative{kind: kind, sel: sel})
+		out = append(out, hasRelative{kind: kind, sel: &sel})
 	}
 	return out
 }
@@ -1417,6 +1430,8 @@ func parseSimple(s string, depth int) (compound, bool) {
 		switch name {
 		case "root":
 			c.Root = true
+		case "scope":
+			c.Scope, c.ScopePseudo = scopeIsRoot, true
 		case "checked":
 			c.Checked = true
 		case "disabled":
@@ -1518,8 +1533,15 @@ func parseSimple(s string, depth int) (compound, bool) {
 			// intentionally ignored — the compound degrades to matching its base.
 		}
 	}
+	whole := s
 	s = base
 	s, c.Attrs = extractAttrSelectors(s)
+	if rest, found := cutNesting(s); found {
+		s, c.Scope = rest, scopeIsRoot
+	}
+	if c.Scope != nil && !ValidSelectorList(whole) {
+		return compound{}, false // "&html", "::scope": not a selector of the root
+	}
 	if s == "*" {
 		c.Univ = true
 		return c, true
@@ -1551,6 +1573,9 @@ func parseSimple(s string, depth int) (compound, bool) {
 		case '#':
 			c.ID = p.name
 		}
+	}
+	if c.Scope != nil {
+		return c, true
 	}
 	// A compound with no tag/class/id and no modelled pseudo/attribute reduces to
 	// nothing — a bare "::before" is dropped. A bare ":hover"/":checked"/
@@ -1649,7 +1674,7 @@ func pseudoEnd(p string) int {
 			if depth > 0 {
 				depth--
 			}
-		case '.', '#', '[':
+		case '.', '#', '[', '&':
 			if depth == 0 {
 				return i
 			}
