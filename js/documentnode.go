@@ -161,15 +161,14 @@ func (b *binder) defineScriptedDocument(d *goja.Object) {
 
 // partOfHTML returns the first child of doc's html root with the given tag.
 func partOfHTML(doc *dom.Node, tag string) *dom.Node {
-	root := firstElementChild(doc)
-	if root == nil || root.Tag != "html" {
-		return nil
+	for _, root := range elementChildren(doc) {
+		for _, n := range elementChildren(root) {
+			if root.Tag == "html" && n.Tag == tag {
+				return n
+			}
+		}
 	}
-	i := slices.IndexFunc(root.Children, func(n *dom.Node) bool { return n.Type == dom.Element && n.Tag == tag })
-	if i < 0 {
-		return nil
-	}
-	return root.Children[i]
+	return nil
 }
 
 // mustNode returns the node v stands for, and throws a TypeError without one.
@@ -255,9 +254,6 @@ func (b *binder) mustSuitDocument(doc *dom.Node, nodes, leaving []*dom.Node) {
 			elements++
 		}
 	}
-	if elements == 0 {
-		return
-	}
 	for _, n := range elementChildren(doc) {
 		if !slices.Contains(leaving, n) {
 			elements++
@@ -275,11 +271,12 @@ func firstOutside(list, nodes []*dom.Node) *dom.Node {
 	for _, n := range nodes {
 		moving[n] = true
 	}
-	i := slices.IndexFunc(list, func(n *dom.Node) bool { return !moving[n] })
-	if i < 0 {
-		return nil
+	for _, n := range list {
+		if !moving[n] {
+			return n
+		}
 	}
-	return list[i]
+	return nil
 }
 
 // placeInDocument takes old out of doc and puts nodes before ref, or last

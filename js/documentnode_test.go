@@ -83,9 +83,11 @@ func TestScriptedDocumentFindsAndMakesNodes(t *testing.T) {
 		console.log('empty='+e.documentElement+','+e.childNodes.length+','+e.firstChild+','+e.querySelector('*'));
 		e.appendChild(e.createElement('r'));
 		console.log('filled='+e.documentElement.tagName+','+(e.documentElement.parentNode === e)+','+e.documentElement.matches(':root'));
+		e.documentElement.append(e.createElement('head'), e.createElement('body'));
+		console.log('not html='+e.head+','+e.body);
 	`))
 	mustHave(t, logs, "find=true,null,true,null", "lists=2,2,2", "make=I,B,3,8", "fragment=2,0", "import=BODY,true,null",
-		"empty=null,0,null,null", "filled=R,true,true")
+		"empty=null,0,null,null", "filled=R,true,true", "not html=null,null")
 }
 
 // Comments may stand anywhere beside the root element.
