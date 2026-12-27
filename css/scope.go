@@ -27,7 +27,8 @@ func (c *compound) inScope(n *dom.Node) bool {
 }
 
 // InScope returns s with ":scope" standing for scope, the node a script calls
-// querySelector, matches or closest on. s itself does not change.
+// querySelector, matches or closest on; it must not be nil. s itself does not
+// change.
 //
 // In a document ":scope" stands for the root element. In a fragment or a shadow
 // root it stands for nothing. Selectors Level 4 says there that ":scope > p"

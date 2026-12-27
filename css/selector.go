@@ -251,6 +251,10 @@ type compound struct {
 	// Scope is the element that ":scope" or "&" stands for, nil without them
 	// (see scope.go).
 	Scope *dom.Node
+	// ScopePseudo reports that the compound has ":scope" itself. "&" alone adds
+	// no specificity: outside of a nested rule it counts for zero
+	// (https://www.w3.org/TR/css-nesting-1/).
+	ScopePseudo bool
 	// Part is the argument of "::part(<name>)" — this compound's OWN
 	// tag/class/id/attrs must match the enclosing shadow tree's HOST element
 	// (exactly like a Host compound), while separately requiring the
@@ -547,7 +551,7 @@ func (c compound) specificity() (idCount, classCount, tagCount int) {
 	if c.Root {
 		classCount++ // a pseudo-class contributes class-level specificity
 	}
-	if c.Scope != nil {
+	if c.ScopePseudo {
 		classCount++ // ":scope" is a pseudo-class too
 	}
 	if c.Dynamic {
@@ -1427,7 +1431,7 @@ func parseSimple(s string, depth int) (compound, bool) {
 		case "root":
 			c.Root = true
 		case "scope":
-			c.Scope = scopeIsRoot
+			c.Scope, c.ScopePseudo = scopeIsRoot, true
 		case "checked":
 			c.Checked = true
 		case "disabled":
@@ -1529,10 +1533,14 @@ func parseSimple(s string, depth int) (compound, bool) {
 			// intentionally ignored — the compound degrades to matching its base.
 		}
 	}
+	whole := s
 	s = base
 	s, c.Attrs = extractAttrSelectors(s)
 	if rest, found := cutNesting(s); found {
 		s, c.Scope = rest, scopeIsRoot
+	}
+	if c.Scope != nil && !ValidSelectorList(whole) {
+		return compound{}, false // "&html", "::scope": not a selector of the root
 	}
 	if s == "*" {
 		c.Univ = true

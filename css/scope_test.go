@@ -119,13 +119,57 @@ func TestInScopeLeavesTheSelector(t *testing.T) {
 
 func TestScopeSpecificity(t *testing.T) {
 	for selector, want := range map[string][3]int{
-		":scope":   {0, 1, 0},
-		"p:scope":  {0, 1, 1},
-		"#a:scope": {1, 1, 0},
+		":scope":    {0, 1, 0},
+		"p:scope":   {0, 1, 1},
+		"#a:scope":  {1, 1, 0},
+		"&":         {0, 0, 0},
+		"p&":        {0, 0, 1},
+		".a&:hover": {0, 2, 0},
+		"&:scope":   {0, 1, 0},
 	} {
 		a, b, c := ParseSelectorList(selector)[0].parts[0].specificity()
 		if got := [3]int{a, b, c}; got != want {
 			t.Errorf("%q has specificity %v, want %v", selector, got, want)
+		}
+	}
+}
+
+// TestNestingWeighsNothingInTheCascade: outside of a nested rule "&" has no
+// specificity, so a type selector wins over it whatever the order.
+func TestNestingWeighsNothingInTheCascade(t *testing.T) {
+	for _, sheet := range []string{
+		"& { width: 7px } html { width: 9px }",
+		"html { width: 9px } & { width: 7px }",
+		"& { width: 7px } & { width: 9px }",
+	} {
+		root, styles := parseAndCascade(t, `<html><head><style>`+sheet+`</style></head><body></body></html>`)
+		if got := styles[dom.Find(root, "html")].Width; got != (Length{Px: 9}) {
+			t.Errorf("%s: the root element has width %v, want 9px", sheet, got)
+		}
+	}
+}
+
+// TestMisspelledScopeMatchesNothing: a compound that is not valid CSS does not
+// become a selector of the root element because it holds ":scope" or "&".
+func TestMisspelledScopeMatchesNothing(t *testing.T) {
+	root := mustParse(t, scopePage)
+	html := dom.Find(root, "html")
+	matches := func(selector string) bool {
+		for _, s := range ParseSelectorList(selector) {
+			if s.Matches(html) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, selector := range []string{"&html", "ht&ml", "&*", "::scope", ":scope(div)", "html::scope", "&::scope"} {
+		if matches(selector) {
+			t.Errorf("%q matches the root element", selector)
+		}
+	}
+	for _, selector := range []string{"&", "&&", "html&", "*&", "html:scope", "&:scope", "&:not(p)", ":is(html)&"} {
+		if !matches(selector) {
+			t.Errorf("%q does not match the root element", selector)
 		}
 	}
 }
