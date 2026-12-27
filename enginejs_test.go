@@ -445,10 +445,9 @@ func TestRealTimeTimersHonorSafetyNetDelay(t *testing.T) {
 // message does not prove that it is blocked. Main therefore leaves the
 // awaited slot 0 unchanged, puts the value in slot 1, and repeats
 // Atomics.notify until it reports a woken waiter: "ok" can then only come
-// from a real wake-up. A loop, because setTimeout runs on a virtual clock
-// here and would not wait for the worker; a wake-up that never comes ends
-// with JSTimeout. Reading slot 1 confirms that the worker sees the value
-// through the SAME underlying memory (not a copy).
+// from a real wake-up. If no waiter is ever woken, JSTimeout ends the loop.
+// Reading slot 1 confirms that the worker sees the value through the SAME
+// underlying memory (not a copy).
 func TestAtomicsWaitWokenByNotifyAcrossWorkers(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`
