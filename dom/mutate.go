@@ -21,9 +21,15 @@ func NewElement(tag string) *Node {
 	tag = strings.ToLower(tag)
 	n := &Node{Type: Element, Tag: tag, Attr: map[string]string{}}
 	if tag == "template" {
-		n.Content = &Node{Type: Element, Tag: "#fragment", Attr: map[string]string{}}
+		n.Content = NewContent(n)
 	}
 	return n
+}
+
+// NewContent creates the empty Content node of the <template> tmpl, linked back
+// to it. The caller stores it in tmpl.Content.
+func NewContent(tmpl *Node) *Node {
+	return &Node{Type: Element, Tag: "#fragment", Attr: map[string]string{}, ContentOf: tmpl}
 }
 
 // NewText creates a detached text node with the given character data.
@@ -153,16 +159,42 @@ func joinTree(n, host *Node) {
 }
 
 // HasAncestor reports whether ancestor is n itself or one of its ancestors,
-// going from a shadow tree to the element that hosts it: the DOM standard's
-// "host-including inclusive ancestor". Inserting such a node into n would close
-// a loop, which the standard forbids and which every walk of the tree relies on
-// never happening. A node that holds nothing is nobody else's ancestor, so
-// inserting a leaf costs no walk however deep n is.
+// going from a shadow tree to the element that hosts it and from the content of
+// a <template> to that template: the DOM standard's "host-including inclusive
+// ancestor". Inserting such a node into n would close a loop, which the standard
+// forbids and which every walk of the tree relies on never happening. A node
+// that holds nothing is nobody else's ancestor, so inserting a leaf costs no
+// walk however deep n is. A template always holds its content.
 func HasAncestor(n, ancestor *Node) bool {
+	if ancestor != nil && ancestor.Content != nil {
+		return climbsTo(n, ancestor)
+	}
 	if ancestor == nil || len(ancestor.Children) == 0 && ancestor.Shadow == nil {
 		return n != nil && n == ancestor
 	}
+	return climbsTo(n, ancestor)
+}
+
+// climbsTo is HasAncestor's walk up from n.
+func climbsTo(n, ancestor *Node) bool {
 	for n != nil && n != ancestor {
+		switch {
+		case n.Parent != nil:
+			n = n.Parent
+		case n.ShadowHost != nil:
+			n = n.ShadowHost
+		default:
+			n = n.ContentOf
+		}
+	}
+	return n != nil
+}
+
+// InTreeOf reports whether n is root itself or in root's tree, the shadow trees
+// of its elements included. Unlike HasAncestor it does not go from the content
+// of a <template> to that template: the content is a tree of its own.
+func InTreeOf(n, root *Node) bool {
+	for n != nil && n != root {
 		if n.Parent != nil {
 			n = n.Parent
 		} else {
