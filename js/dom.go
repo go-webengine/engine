@@ -1112,12 +1112,7 @@ func (b *binder) newDetachedXMLDocument(qualifiedName string) *goja.Object {
 	} else {
 		d.Set("documentElement", goja.Null())
 	}
-	d.Set("createElement", func(call goja.FunctionCall) goja.Value {
-		return b.wrap(dom.NewElement(call.Argument(0).String()))
-	})
-	d.Set("createElementNS", func(call goja.FunctionCall) goja.Value {
-		return b.wrap(dom.NewElement(call.Argument(1).String()))
-	})
+	b.defineScriptedDocument(d)
 	return d
 }
 
@@ -1126,12 +1121,11 @@ func (b *binder) newDetachedXMLDocument(qualifiedName string) *goja.Object {
 // </html>` tree of REAL elements (so `.body.innerHTML = "..."` parses actual
 // child nodes the same way it would on the main document, and a created
 // `<base>`/other element behaves identically to one from `document.
-// createElement`) plus `createElement`, all scoped to nodes no different in
-// kind from the real document's — this engine has no ownerDocument-scoped
-// parsing behaviour to diverge from. Not a full Document (no querySelector,
-// no event dispatch, …): jQuery's own usage never reaches for those on the
-// document `createHTMLDocument` returns, and nothing else in this engine
-// calls it, so implementing more would be unconfirmed, speculative surface.
+// createElement`) in a document that is a node and a parent, and that finds
+// and makes nodes (defineScriptedDocument), all of them no different in kind
+// from the real document's — this engine has no ownerDocument-scoped parsing
+// behaviour to diverge from. Not a full Document: no event dispatch, no title,
+// no cookie, ….
 func (b *binder) newDetachedHTMLDocument() *goja.Object {
 	html := dom.NewElement("html")
 	head := dom.NewElement("head")
@@ -1140,12 +1134,7 @@ func (b *binder) newDetachedHTMLDocument() *goja.Object {
 	dom.AppendChild(html, body)
 	d := b.vm.NewObject()
 	b.ownRoot(d, html)
-	d.Set("documentElement", b.wrap(html))
-	d.Set("head", b.wrap(head))
-	d.Set("body", b.wrap(body))
-	d.Set("createElement", func(call goja.FunctionCall) goja.Value {
-		return b.wrap(dom.NewElement(call.Argument(0).String()))
-	})
+	b.defineScriptedDocument(d)
 	return d
 }
 
@@ -1401,8 +1390,8 @@ func (b *binder) insertAdjacentHTML(n *dom.Node, position, htmlSrc string) {
 func (b *binder) installDocument() *goja.Object {
 	d := b.vm.NewObject()
 	b.cache[b.root] = d // so document === node lookups resolve
+	b.defineDocumentNode(d, b.root)
 
-	b.accessor(d, "nodeType", func() goja.Value { return b.vm.ToValue(9) }, nil)
 	b.accessor(d, "documentElement", func() goja.Value { return b.wrap(dom.Find(b.root, "html")) }, nil)
 	b.accessor(d, "body", func() goja.Value { return b.wrap(dom.Find(b.root, "body")) }, nil)
 	b.accessor(d, "head", func() goja.Value { return b.wrap(dom.Find(b.root, "head")) }, nil)
