@@ -12,7 +12,7 @@ var validSelectors = []string{
 	"*|a", "|a", "*|*", "|*",
 
 	// Escapes.
-	`#\31 a`, `#\31`, `.\000031a`, `.a\:b`, `\`, `-\61`, ".\\61\r\nb", "a\x00",
+	`:\68 over`, `:hove\72`, `#\31 a`, `#\31`,`.\000031a`, `.a\:b`, `\`, `-\61`, ".\\61\r\nb", "a\x00",
 
 	// Attribute selectors.
 	"[a]", "[ a ]", "[a=b]", `[a="b"]`, "[a='b' ]", "[a~=b]", "[a|=b]", "[a^=b]", "[a$=b]", "[a*=b]",
@@ -59,7 +59,7 @@ var invalidSelectors = []string{
 
 	// Attribute selectors.
 	"[]", "[*]", "[*=test]", "[*|*=test]", "[class= space unquoted ]", "[a=1]", "[a=]", "[a==b]", "[a!=b]", "[a b]",
-	"[a=b x]", "[a=b i i]", "[a=\"b\nc\"]", "[a~b]", "[1]", "[a=b)", "[a)",
+	"[a=b x]", "[a=b i i]", `[a="b"x]`, "[a='b'], ::nope","[a=\"b\nc\"]", "[a~b]", "[1]", "[a=b)", "[a)",
 
 	// Unknown names, and functions with the wrong arguments.
 	"div:example", "div::example", ":visible", "div:visible", ":eq(1)", ":contains(a)", ":", "::", ": before",
