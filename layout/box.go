@@ -275,10 +275,15 @@ type InlineItem struct {
 // lead/trail are horizontal and are reserved in the line's advance; top/bottom
 // are vertical and are NOT — per CSS an inline box's vertical padding and
 // border overflow the line box rather than growing it.
+//
+// ascent and height are the element's content area: the ascent and the natural
+// line height of its own font. The box's vertical edges start there, whatever
+// the line-height is and whatever the element contains (CSS 2.1 §10.6.1).
 type inlineDecor struct {
 	node                     *dom.Node
 	style                    *css.Style
 	lead, trail, top, bottom float64
+	ascent, height           float64
 }
 
 // InlineFragment is one line box's worth of an inline-level element's own box:
@@ -292,11 +297,11 @@ type inlineDecor struct {
 // InlineItem use, and describe the fragment's BORDER BOX: X..X+W spans the
 // element's content on this line plus its leading edge (border-left +
 // padding-left) when First and its trailing edge (border-right +
-// padding-right) when Last; Y..Y+H spans the tallest font box of the items on
-// this line, grown by border-top + padding-top above and border-bottom +
-// padding-bottom below. H may therefore exceed the line box's own height —
-// that is CSS: vertical padding on an inline box overflows the line instead of
-// growing it.
+// padding-right) when Last; Y..Y+H spans the content area of the element's own
+// font, which does not depend on line-height, grown by border-top + padding-top
+// above and border-bottom + padding-bottom below. H may therefore exceed the
+// line box's own height — that is CSS: vertical padding on an inline box
+// overflows the line instead of growing it.
 //
 // First reports that this is the element's FIRST fragment and Last that it is
 // its LAST, which is exactly the box-decoration-break: slice rule (the CSS

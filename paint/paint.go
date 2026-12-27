@@ -950,7 +950,7 @@ func markerRect(m *layout.Marker) painter.Rect {
 // Layout supplies the geometry already fragmented per line (see
 // layout.InlineFragment): X..X+W covers this line's run of the element plus its
 // leading edge on the FIRST fragment and its trailing edge on the LAST, and
-// Y..Y+H the items' font box grown by the element's vertical border+padding —
+// Y..Y+H its font's content area grown by its vertical border+padding —
 // which may overflow the line box, exactly as CSS specifies. First/Last are
 // forwarded to paintEdges as the left/right selectors, which is
 // box-decoration-break: slice: an element wrapped across two lines paints one

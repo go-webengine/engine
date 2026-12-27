@@ -18,6 +18,11 @@ The committed PNGs under `testdata/renders/` back every claim here. Reproduce
 them with the commands at the bottom. The measured-vs-Chrome numbers live in
 [`bench/REPORT.md`](bench/REPORT.md).
 
+## 2026-12-27 — the box of an inline element is as tall as its font
+
+- **Inline boxes**: the background, border and padding of a `<span>`, `<a>`, `<code>`… now start at the top and bottom of the element's content area: the ascent and natural height of its own font (CSS 2.1 §10.6.1). They used to follow the `line-height`, and the content. With `line-height: 1.6` a highlight was too tall. With `line-height: 1` it could be shorter than the letters. A larger word or a picture inside the element stretched its background. Images and PDF are both concerned, and the height of the lines does not change.
+- **Limit**: when some characters come from a fallback font, the box still has the height of the element's first font. CSS 2.1 leaves that height undefined.
+
 ## 2026-12-26 — table cells grow with their content; block-level form controls fit their box
 
 - **Table cells**: a cell with a `height` smaller than its content used to keep that height, and the content ran over the next row. The row now grows to hold the content (CSS 2.1 §17.5.3), whatever `box-sizing` says. A `display: table-cell` box that floats, is absolutely positioned or is a flex or grid item is a block (§9.7). With a `height`, its content does not make it grow. The same goes for a floating or absolutely positioned cell of a table row, but it still takes a cell's place in the row and is stretched to the height of the row.
