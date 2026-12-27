@@ -6,9 +6,6 @@ package dom
 import (
 	"sort"
 	"strings"
-
-	"golang.org/x/net/html"
-	"golang.org/x/net/html/atom"
 )
 
 // NewElement creates a detached element node with the given (lowercased) tag and
@@ -250,12 +247,12 @@ func htmlContainer(n *Node) *Node {
 	return n
 }
 
-// SetInnerHTML parses htmlSrc as an HTML fragment and replaces n's children with
-// the result (the DOM innerHTML setter) — n's Content fragment for a <template>,
-// n itself otherwise (see htmlContainer). On a parse error the children are left
-// unchanged and the error is returned.
+// SetInnerHTML parses htmlSrc as the content of n (see ParseFragmentIn) and
+// replaces n's children with the result (the DOM innerHTML setter) — n's Content
+// fragment for a <template>, n itself otherwise (see htmlContainer). On a parse
+// error the children are left unchanged and the error is returned.
 func SetInnerHTML(n *Node, htmlSrc string) error {
-	nodes, err := ParseFragment(htmlSrc)
+	nodes, err := ParseFragmentIn(n, htmlSrc)
 	if err != nil {
 		return err
 	}
@@ -297,7 +294,11 @@ var voidElements = map[string]bool{
 func serialize(sb *strings.Builder, n *Node) {
 	switch n.Type {
 	case Text:
-		sb.WriteString(html.EscapeString(n.Text))
+		if holdsRawText(n.Parent) {
+			sb.WriteString(n.Text)
+		} else {
+			escape(sb, n.Text, false)
+		}
 	case Comment:
 		sb.WriteString("<!--")
 		sb.WriteString(n.Text)
@@ -314,7 +315,7 @@ func serialize(sb *strings.Builder, n *Node) {
 			sb.WriteByte(' ')
 			sb.WriteString(k)
 			sb.WriteString(`="`)
-			sb.WriteString(html.EscapeString(n.Attr[k]))
+			escape(sb, n.Attr[k], true)
 			sb.WriteByte('"')
 		}
 		sb.WriteByte('>')
@@ -333,20 +334,5 @@ func serialize(sb *strings.Builder, n *Node) {
 // ParseFragment parses an HTML fragment (as if it were the innerHTML of a
 // <body>) into a list of detached owned nodes.
 func ParseFragment(htmlSrc string) ([]*Node, error) {
-	ctx := &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body}
-	parsed, err := html.ParseFragment(strings.NewReader(htmlSrc), ctx)
-	if err != nil {
-		return nil, err
-	}
-	container := &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body}
-	for _, p := range parsed {
-		container.AppendChild(p)
-	}
-	holder := &Node{Type: Element, Tag: "body", Attr: map[string]string{}}
-	budget := maxParsedNodes
-	convertChildren(container, holder, &budget)
-	for _, c := range holder.Children {
-		c.Parent = nil
-	}
-	return holder.Children, nil
+	return ParseFragmentIn(nil, htmlSrc)
 }

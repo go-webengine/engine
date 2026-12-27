@@ -1374,9 +1374,18 @@ func (b *binder) insertAdjacent(n *dom.Node, position string, node *dom.Node) *d
 	return node
 }
 
-// insertAdjacentHTML parses html and inserts it at the given position.
+// insertAdjacentHTML parses html and inserts it at the given position. The
+// source is parsed as the content of the element that receives it, and of a
+// <body> when that one is the <html> element or is not an element.
 func (b *binder) insertAdjacentHTML(n *dom.Node, position, htmlSrc string) {
-	nodes, err := dom.ParseFragment(htmlSrc)
+	context := n
+	if position == "beforebegin" || position == "afterend" {
+		context = n.Parent
+	}
+	if context != nil && context.Tag == "html" {
+		context = nil
+	}
+	nodes, err := dom.ParseFragmentIn(context, htmlSrc)
 	if err != nil {
 		b.logf("insertAdjacentHTML: %v", err)
 		return

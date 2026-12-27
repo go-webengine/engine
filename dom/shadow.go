@@ -98,11 +98,11 @@ func (sr *ShadowRoot) SetTextContent(text string) {
 	}
 }
 
-// SetInnerHTML parses htmlSrc as an HTML fragment and replaces sr's children
-// with the result (the ShadowRoot innerHTML setter). On a parse error the
-// children are left unchanged and the error is returned.
+// SetInnerHTML parses htmlSrc as the content of sr's host (see ParseFragmentIn)
+// and replaces sr's children with the result (the ShadowRoot innerHTML setter).
+// On a parse error the children are left unchanged and the error is returned.
 func (sr *ShadowRoot) SetInnerHTML(htmlSrc string) error {
-	nodes, err := ParseFragment(htmlSrc)
+	nodes, err := ParseFragmentIn(sr.Host, htmlSrc)
 	if err != nil {
 		return err
 	}
