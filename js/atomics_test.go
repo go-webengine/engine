@@ -100,7 +100,7 @@ func TestSharedArrayBufferAndAtomicsGatedOnCrossOriginIsolation(t *testing.T) {
 // TestAtomicsLoadStoreAddCompareExchange covers the non-blocking ops within
 // a single VM (no Worker needed — these operate correctly same-VM too, the
 // blocking wait/notify pair is the one that needs two real goroutines, see
-// TestAtomicsWaitWokenByNotify below).
+// TestAtomicsWaitWokenByNotifyAcrossWorkers in the root package).
 func TestAtomicsLoadStoreAddCompareExchange(t *testing.T) {
 	_, logs, res := runJSCOI(t, page(`
 		var sab = new SharedArrayBuffer(16);
