@@ -46,8 +46,8 @@ func TestShadowRootScriptAPI(t *testing.T) {
 			S.firstElementChild === null, S.lastElementChild === null, S.hasChildNodes())`,
 			"0 0 true true true true false"},
 
-		{"appendChild", `var a = el('a', 'a'); out(S.appendChild(a) === a, S.appendChild(null), ids(S.children))`,
-			"true  a"},
+		{"appendChild", `var a = el('a', 'a'); out(S.appendChild(a) === a, S.appendChild(null), S.appendChild('x') === null, ids(S.childNodes))`,
+			"true  true a"},
 		{"append", `S.append(el('a', 'a'), 'x', el('b', 'b')); out(S.innerHTML)`, `<a id="a"></a>x<b id="b"></b>`},
 		{"prepend", `S.append(el('i', 'i')); S.prepend(el('a', 'a'), 'x', el('b', 'b')); out(ids(S.childNodes))`,
 			"a,#text,b,i"},
@@ -59,7 +59,7 @@ func TestShadowRootScriptAPI(t *testing.T) {
 			"b"},
 		{"replaceChildren with nothing", `S.append(el('a', 'a')); S.replaceChildren(); out(S.childNodes.length)`, "0"},
 		{"insertBefore", `var a = el('a', 'a'), b = el('b', 'b'); S.append(b);
-			out(S.insertBefore(a, b) === a, S.insertBefore(null, b), ids(S.children)); `, "true  a,b"},
+			out(S.insertBefore(a, b) === a, S.insertBefore(null, b), S.insertBefore('x', b) === null, ids(S.childNodes))`, "true  true a,b"},
 		{"insertBefore null", `S.append(el('a', 'a')); S.insertBefore(el('b', 'b'), null); out(ids(S.children))`, "a,b"},
 		{"removeChild", `var a = el('a', 'a'); S.append(a, el('b', 'b'));
 			out(S.removeChild(a) === a, ids(S.children), a.isConnected, a.getRootNode() === a)`, "true b false true"},
@@ -98,6 +98,8 @@ func TestShadowRootScriptAPI(t *testing.T) {
 		{"around a top", `var a = el('a', 'a'); S.append(a); a.before('x', el('b', 'b')); a.after(el('i', 'i'), 'y');
 			out(ids(S.childNodes))`, "#text,b,a,i,#text"},
 		{"remove a top", `S.append(el('a', 'a'), el('b', 'b')); S.firstChild.remove(); out(ids(S.children))`, "b"},
+		{"remove a top comment", `S.append(document.createComment('c'), el('b', 'b')); const c = S.firstChild;
+			c.remove(); out(c.nodeType, ids(S.childNodes))`, "8 b"},
 		{"replace a top", `S.append(el('a', 'a'), el('b', 'b')); S.firstChild.replaceWith(el('i', 'i'), 'x'); out(ids(S.childNodes))`,
 			"i,#text,b"},
 		{"adjacent to a top", `var a = el('a', 'a'); S.append(a);
@@ -109,8 +111,15 @@ func TestShadowRootScriptAPI(t *testing.T) {
 			out(S.contains(b), S.contains(S.firstChild), S.contains(H), S.contains(el('i')), S.contains(null))`,
 			"true true false false false"},
 		{"positions", `S.innerHTML = '<a id=a><u></u></a><b id=b></b>'; var a = S.firstChild, b = S.lastChild;
-			out(!!(a.compareDocumentPosition(b) & 4), !!(b.compareDocumentPosition(a) & 2),
-				!!(a.firstChild.compareDocumentPosition(b) & 4), !!(H.compareDocumentPosition(a) & 1))`, "true true true true"},
+			out(a.compareDocumentPosition(b), b.compareDocumentPosition(a), a.firstChild.compareDocumentPosition(b),
+				a.compareDocumentPosition(a.firstChild), a.firstChild.compareDocumentPosition(a))`, "4 2 4 20 10"},
+		{"positions of the root", `S.innerHTML = '<a id=a><u></u></a>'; var a = S.firstChild;
+			out(S.compareDocumentPosition(a), a.compareDocumentPosition(S), S.compareDocumentPosition(a.firstChild),
+				a.firstChild.compareDocumentPosition(S), S.compareDocumentPosition(S))`, "20 10 20 10 0"},
+		{"positions in other trees", `var P = document.createElement('p'), R = P.attachShadow({mode: 'open'});
+			document.body.append(P); S.innerHTML = '<a></a>'; R.innerHTML = '<b></b>'; var a = S.firstChild;
+			out([[a, R.firstChild], [R.firstChild, a], [a, H], [H, a], [S, H], [H, S], [S, R]].map(function (p) {
+				return p[0].compareDocumentPosition(p[1]) & ~6 }))`, "33,33,33,33,33,33,33"},
 		{"queries", `S.innerHTML = '<p class=k id=p><b class=k id=b></b></p><i id=i></i>';
 			out(S.querySelector('.k').id, ids(S.querySelectorAll('.k')), S.querySelector('p > b').id,
 				S.querySelector('u'), S.getElementById('i').id, S.getElementById('d'), document.querySelector('.k'),
@@ -120,6 +129,18 @@ func TestShadowRootScriptAPI(t *testing.T) {
 			_, logs, _ := runJS(t, page(shadowPrelude+c.script))
 			mustHave(t, logs, "<<"+c.want+">>")
 		})
+	}
+}
+
+func TestComparePositionWithNothing(t *testing.T) {
+	defer func() {
+		if r := recover(); r != nil {
+			t.Errorf("compareDocumentPosition(null) panics: %v", r)
+		}
+	}()
+	want := docPositionDisconnected | docPositionImplementationSpecific | docPositionFollowing
+	if got := compareDocumentPosition(dom.NewElement("a"), nil); got != want {
+		t.Errorf("compareDocumentPosition(null) = %d, want %d", got, want)
 	}
 }
 

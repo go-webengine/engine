@@ -246,6 +246,9 @@ func (b *binder) defineShadowRoot(o *goja.Object, sr *dom.ShadowRoot) {
 		n := b.node(call.Argument(0))
 		return b.vm.ToValue(n != nil && dom.HoldingShadowRoot(getRootNode(n, false)) == sr)
 	})
+	o.Set("compareDocumentPosition", func(call goja.FunctionCall) goja.Value {
+		return b.vm.ToValue(compareDocumentPosition(self, b.node(call.Argument(0))))
+	})
 	o.Set("getRootNode", func(call goja.FunctionCall) goja.Value {
 		opts, _ := call.Argument(0).(*goja.Object)
 		return b.rootNode(self, optBool(opts, "composed"))
