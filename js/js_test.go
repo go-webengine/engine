@@ -2052,12 +2052,17 @@ func TestGeometryAndDetachedInsert(t *testing.T) {
 		console.log('geom='+d.offsetWidth+d.clientHeight+d.scrollTop+d.offsetTop+d.scrollWidth+d.clientWidth+d.scrollLeft+d.offsetLeft+d.offsetHeight+d.scrollHeight);
 		console.log('op='+d.offsetParent.tagName);
 		var det=document.createElement('div');
-		det.insertAdjacentHTML('beforebegin','<b>x</b>');
-		det.insertAdjacentHTML('afterend','<i>y</i>');
+		function refused(position, html) {
+			try { det.insertAdjacentHTML(position, html); } catch (e) { return e.name; }
+			return 'none';
+		}
+		console.log('beforebegin='+refused('beforebegin','<b>x</b>'));
+		console.log('afterend='+refused('afterend','<i>y</i>'));
 		det.insertAdjacentHTML('beforeend','<u>z</u>');
 		console.log('detChildren='+det.children.length);
 	`))
-	mustHave(t, logs, "rect=0 rects=0", "geom=0000000000", "op=BODY", "detChildren=1")
+	mustHave(t, logs, "rect=0 rects=0", "geom=0000000000", "op=BODY",
+		"beforebegin=NoModificationAllowedError", "afterend=NoModificationAllowedError", "detChildren=1")
 }
 
 func TestWindowAndDocumentEventRemoval(t *testing.T) {

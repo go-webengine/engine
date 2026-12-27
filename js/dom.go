@@ -199,11 +199,13 @@ func (b *binder) defineElement(o *goja.Object, n *dom.Node) {
 	b.accessor(o, "innerHTML",
 		func() goja.Value { return b.vm.ToValue(dom.InnerHTML(n)) },
 		func(v goja.Value) {
-			if err := dom.SetInnerHTML(n, v.String()); err != nil {
+			if err := dom.SetInnerHTML(n, htmlSource(v)); err != nil {
 				b.logf("innerHTML: %v", err)
 			}
 		})
-	b.accessor(o, "outerHTML", func() goja.Value { return b.vm.ToValue(dom.OuterHTML(n)) }, nil)
+	b.accessor(o, "outerHTML",
+		func() goja.Value { return b.vm.ToValue(dom.OuterHTML(n)) },
+		func(v goja.Value) { b.setOuterHTML(n, htmlSource(v)) })
 
 	// content is real only on a <template> (see dom.Node.Content's doc
 	// comment) — every other element has no such property, matching spec.
@@ -1341,9 +1343,7 @@ func (b *binder) closest(n *dom.Node, selector string) *dom.Node {
 // algorithm (§4.9), inserting the single node relative to n per position and
 // returning it — nil for "beforebegin"/"afterend" when n has no parent
 // (matching the spec's own "return null" branches), and nil for any
-// unrecognised position (this engine's own established style: no bindings
-// here throw a DOMException for malformed input; insertAdjacentHTML's own
-// switch below already treats an unmatched position as a silent no-op).
+// unrecognised position, where the standard throws a SyntaxError.
 func (b *binder) insertAdjacent(n *dom.Node, position string, node *dom.Node) *dom.Node {
 	switch position {
 	case "beforebegin":
@@ -1376,8 +1376,10 @@ func (b *binder) insertAdjacent(n *dom.Node, position string, node *dom.Node) *d
 
 // insertAdjacentHTML parses html and inserts it at the given position. The
 // source is parsed as the content of the element that receives it, and of a
-// <body> when that one is the <html> element or is not an element.
+// <body> when that one is the <html> element or is not an element. It throws,
+// before parsing, when nothing can be inserted there.
 func (b *binder) insertAdjacentHTML(n *dom.Node, position, htmlSrc string) {
+	b.mustTakeHTML(n, position)
 	context := n
 	if position == "beforebegin" || position == "afterend" {
 		context = n.Parent
@@ -1395,11 +1397,13 @@ func (b *binder) insertAdjacentHTML(n *dom.Node, position, htmlSrc string) {
 		for _, c := range nodes {
 			dom.AppendChild(n, c)
 		}
+		b.recordChildListMutation(n, nodes, nil)
 	case "afterbegin":
 		ref := firstChild(n)
 		for _, c := range nodes {
 			dom.InsertBefore(n, c, ref)
 		}
+		b.recordChildListMutation(n, nodes, nil)
 	case "beforebegin":
 		if sr := dom.HoldingShadowRoot(n); sr != nil {
 			for _, c := range nodes {
@@ -1410,6 +1414,7 @@ func (b *binder) insertAdjacentHTML(n *dom.Node, position, htmlSrc string) {
 			for _, c := range nodes {
 				dom.InsertBefore(n.Parent, c, n)
 			}
+			b.recordChildListMutation(n.Parent, nodes, nil)
 		}
 	case "afterend":
 		if sr := dom.HoldingShadowRoot(n); sr != nil {
@@ -1423,6 +1428,7 @@ func (b *binder) insertAdjacentHTML(n *dom.Node, position, htmlSrc string) {
 			for _, c := range nodes {
 				dom.InsertBefore(n.Parent, c, ref)
 			}
+			b.recordChildListMutation(n.Parent, nodes, nil)
 		}
 	}
 }
