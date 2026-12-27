@@ -1792,7 +1792,7 @@ func contains(root, target *dom.Node) bool {
 
 // rooted reports whether n is in root's tree, the shadow trees of its elements
 // included: what isConnected asks of a document.
-func rooted(n, root *dom.Node) bool { return dom.HasAncestor(n, root) }
+func rooted(n, root *dom.Node) bool { return dom.InTreeOf(n, root) }
 
 // Node.compareDocumentPosition's own bitmask constants (DOM Standard §4.4).
 const (
@@ -2024,7 +2024,7 @@ func cloneNodeDepth(n *dom.Node, deep bool, depth int, budget *int) *dom.Node {
 		return c
 	}
 	if n.Tag == "template" {
-		c.Content = &dom.Node{Type: dom.Element, Tag: "#fragment", Attr: map[string]string{}}
+		c.Content = dom.NewContent(c)
 		if deep && n.Content != nil {
 			for _, ch := range n.Content.Children {
 				if *budget <= 0 {

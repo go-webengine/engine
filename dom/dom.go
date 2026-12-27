@@ -116,6 +116,12 @@ type Node struct {
 	// undefined" the moment real cloning code touches it.
 	Content *Node
 
+	// ContentOf is set on the Content node of a <template>, to that template:
+	// the "host" the DOM standard gives such a fragment. It only serves to keep
+	// a template out of its own content (HasAncestor); the content is still not
+	// part of the tree the template is in.
+	ContentOf *Node
+
 	// CanvasPixels backs a <canvas> element once script has drawn to its
 	// 2D context (CanvasRenderingContext2D) — nil until then, so an
 	// undrawn canvas paints nothing, matching a real browser's transparent
@@ -268,7 +274,7 @@ func convertChildren(h *html.Node, parent *Node, budget *int) {
 			parent.Children = append(parent.Children, el)
 			*budget--
 			if tag == "template" {
-				el.Content = &Node{Type: Element, Tag: "#fragment", Attr: map[string]string{}}
+				el.Content = NewContent(el)
 				convertChildren(c, el.Content, budget)
 			} else {
 				convertChildren(c, el, budget)

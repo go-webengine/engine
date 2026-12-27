@@ -18,6 +18,10 @@ The committed PNGs under `testdata/renders/` back every claim here. Reproduce
 them with the commands at the bottom. The measured-vs-Chrome numbers live in
 [`bench/REPORT.md`](bench/REPORT.md).
 
+## 2026-12-27 — a `<template>` stays out of its own content
+
+- **`template.content`**: a script could insert a `<template>`, or an element holding it, into the template's own content. The tree then had a loop, and reading `outerHTML` ended the whole process. Now the template is not inserted, as an element is not inserted into its own descendant. No error is thrown yet, and a replacing call (`replaceChild`, `replaceWith`, `replaceChildren`) still removes the old nodes.
+
 ## 2026-12-27 — a document is a node with children
 
 - **`document`**: `appendChild()`, `insertBefore()`, `removeChild()`, `replaceChild()`, `append()`, `prepend()`, `replaceChildren()` and `cloneNode()` were missing, as were `childNodes`, `children`, `firstChild` and the other members that read its children. They now work, and a `MutationObserver` on the document sees the changes. An insertion the DOM standard forbids (text, a second element, a document) throws and changes nothing.

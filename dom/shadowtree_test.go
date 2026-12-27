@@ -265,6 +265,100 @@ func TestHasAncestor(t *testing.T) {
 	}
 }
 
+// The content of a <template> hangs from no Parent and no ShadowHost, but a
+// template holding itself through it would still make every walk endless.
+func TestHasAncestorOfTemplateContent(t *testing.T) {
+	outer, tmpl, in, leaf := NewElement("div"), NewElement("template"), NewElement("p"), NewText("x")
+	AppendChild(outer, tmpl)
+	AppendChild(tmpl.Content, in)
+	AppendChild(in, leaf)
+	nested, deep := NewElement("template"), NewElement("b")
+	AppendChild(in, nested)
+	AppendChild(nested.Content, deep)
+	host, sr := shadowed("my-widget")
+	AppendChild(in, host)
+	shaded := NewElement("i")
+	sr.AppendChild(shaded)
+	empty := NewElement("template")
+	for _, c := range []struct {
+		name        string
+		n, ancestor *Node
+		want        bool
+	}{
+		{"the content and its template", tmpl.Content, tmpl, true},
+		{"the content of an empty template", empty.Content, empty, true},
+		{"a node in the content and the template", leaf, tmpl, true},
+		{"a node in the content and what holds the template", leaf, outer, true},
+		{"through two templates", deep, tmpl, true},
+		{"through a shadow tree in the content", shaded, tmpl, true},
+		{"downwards", tmpl, in, false},
+		{"the template and its content", tmpl, tmpl.Content, false},
+		{"another template", leaf, empty, false},
+		{"a nested template that does not hold the node", leaf, nested, false},
+	} {
+		if got := HasAncestor(c.n, c.ancestor); got != c.want {
+			t.Errorf("%s: HasAncestor = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestInTreeOf(t *testing.T) {
+	root, tmpl, in := NewElement("div"), NewElement("template"), NewElement("p")
+	host, sr := shadowed("my-widget")
+	shaded := NewElement("i")
+	AppendChild(root, tmpl)
+	AppendChild(root, host)
+	AppendChild(tmpl.Content, in)
+	sr.AppendChild(shaded)
+	for _, c := range []struct {
+		name    string
+		n, root *Node
+		want    bool
+	}{
+		{"itself", root, root, true},
+		{"a child", tmpl, root, true},
+		{"a node in a shadow tree", shaded, root, true},
+		{"the content of a template", tmpl.Content, root, false},
+		{"a node in the content", in, root, false},
+		{"a node in the content, from the content", in, tmpl.Content, true},
+		{"downwards", root, tmpl, false},
+		{"no root", in, nil, false},
+		{"no node", nil, root, false},
+	} {
+		if got := InTreeOf(c.n, c.root); got != c.want {
+			t.Errorf("%s: InTreeOf = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// Parsed templates and created ones alike refuse to go into their own content.
+// The tree is checked link by link: serializing one that has a loop would
+// overflow the stack, which no test can recover from.
+func TestTemplateStaysOutOfItsOwnContent(t *testing.T) {
+	parsed := NewElement("div")
+	if err := SetInnerHTML(parsed, "<template><p></p></template>"); err != nil {
+		t.Fatal(err)
+	}
+	created := NewElement("template")
+	AppendChild(created.Content, NewElement("p"))
+	AppendChild(NewElement("div"), created)
+	for name, tmpl := range map[string]*Node{"parsed": parsed.Children[0], "created": created} {
+		t.Run(name, func(t *testing.T) {
+			holder, p := tmpl.Parent, tmpl.Content.Children[0]
+			AppendChild(tmpl.Content, tmpl)
+			AppendChild(p, tmpl)
+			InsertBefore(tmpl.Content, tmpl, p)
+			AppendChild(p, holder)
+			if tmpl.Parent != holder || !slices.Equal(holder.Children, []*Node{tmpl}) || holder.Parent != nil {
+				t.Error("a refused insertion moved a node")
+			}
+			if !slices.Equal(tmpl.Content.Children, []*Node{p}) || len(p.Children) != 0 {
+				t.Error("the template is in its own content")
+			}
+		})
+	}
+}
+
 // Building a deep tree one node at a time inserts a leaf under an ever deeper
 // parent: walking up each time would make that quadratic. The Parent link set by
 // hand below is one that only such a walk can see, since the leaf does not list
