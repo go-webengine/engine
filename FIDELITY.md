@@ -18,6 +18,10 @@ The committed PNGs under `testdata/renders/` back every claim here. Reproduce
 them with the commands at the bottom. The measured-vs-Chrome numbers live in
 [`bench/REPORT.md`](bench/REPORT.md).
 
+## 2026-12-27 — effects on block-level pictures and form controls are applied once
+
+- **Pictures and form controls with a box of their own** (`display: block`, a flex or grid item, floated, positioned): what the element does as a box was applied to the box and again to the picture or control inside it. `filter: invert(1)` cancelled itself out, `position: relative; left: 30px` moved the content by 60 pixels, and a translucent background or border was painted twice. Each is now applied once. Those that are part of a line of text were not affected.
+
 ## 2026-12-27 — `outerHTML` can be set, and `insertAdjacentHTML` throws
 
 - **Setting `outerHTML`**: the assignment was ignored. It now replaces the element with the parsed source, as the HTML standard says, in the document, in a fragment and in a shadow tree. An element without a parent is left alone, and replacing the root element of a document throws `NoModificationAllowedError`.

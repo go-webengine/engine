@@ -725,6 +725,38 @@ func TestAnonymousBoxIsMovedOnce(t *testing.T) {
 	}
 }
 
+// TestBlockReplacedContentIsMovedOnce checks that the content of a replaced
+// element or form control with a box of its own stays in that box when the box
+// is offset, and leaves the box's decoration to it.
+func TestBlockReplacedContentIsMovedOnce(t *testing.T) {
+	const style = `style="display:block;position:relative;left:10px;top:5px;width:40px;height:20px;padding:0;border:0;` +
+		`background:#f00;opacity:.5;color:#123456"`
+	for tag, src := range map[string]string{
+		"svg":    `<svg ` + style + `></svg>`,
+		"button": `<button ` + style + `>go</button>`,
+		"input":  `<input type="checkbox" ` + style + `>`,
+	} {
+		root, err := dom.Parse(`<html><body style="margin:0">` + src + `</body></html>`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sizes := map[*dom.Node][2]float64{}
+		if tag == "svg" {
+			sizes[dom.Find(root, tag)] = [2]float64{40, 20}
+		}
+		page, _ := LayoutDocument(root, css.Cascade(root), 1024, fakeMeasurer{}, sizes)
+		box := findBox(page, tag)
+		it := box.Lines[0].Items[0]
+		assertF(t, tag+" box.X", box.X, 10)
+		assertF(t, tag+" content.X", it.X, box.X)
+		assertF(t, tag+" content.Y", it.Y, box.Y)
+		assertF(t, tag+" content.Width", it.Width, 40)
+		if it.Style.HasOpacity || it.Style.Background.A != 0 || it.Style.Color != box.Style.Color {
+			t.Errorf("%s content: opacity set %v, background %v, colour %v", tag, it.Style.HasOpacity, it.Style.Background, it.Style.Color)
+		}
+	}
+}
+
 func TestMixedRunWithInlineElement(t *testing.T) {
 	// An inline element (<strong>) shares an anonymous box with adjacent text,
 	// alongside a block sibling — exercising element handling in a mixed run.
