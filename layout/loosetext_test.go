@@ -187,22 +187,29 @@ func TestMultiColKeepsOtherBoxesWhole(t *testing.T) {
 	}
 }
 
-// Two layouts of the same content agree: an ancestor that measures its content
-// first lays the container out more than once.
+// An ancestor that measures its content first does not double the text.
 func TestLooseTextInAMeasuredContainer(t *testing.T) {
 	for _, style := range []string{"display:grid", "column-count:2"} {
-		doc, err := dom.Parse(`<html><body style="margin:0"><section style="display:flex"><div style="` + style + `">` +
-			`aa<p style="margin:0">bb</p>cc</div></section></body></html>`)
+		root := layoutHTML(t, `<html><body style="margin:0"><section style="display:flex"><div style="`+style+`">`+
+			`aa<p style="margin:0">bb</p>cc</div></section></body></html>`, 400)
+		if got := spacedText(root); strings.Count(got, "aa") != 1 || strings.Count(got, "cc") != 1 {
+			t.Errorf("%s: text = %q, want aa and cc once each", style, got)
+		}
+	}
+}
+
+// The width of a float is measured before the float is placed, and both lay
+// out an inline block in it, with the container that block holds. Each run of
+// text must keep one anonymous block, not get one per layout.
+func TestLooseTextLaidOutTwiceKeepsItsBlock(t *testing.T) {
+	for _, style := range []string{"display:grid", "column-count:2"} {
+		doc, err := dom.Parse(`<html><body><section style="float:left"><span style="display:inline-block"><div style="` + style + `">` +
+			`aa<p>bb</p>cc</div></span></section></body></html>`)
 		if err != nil {
 			t.Fatal(err)
 		}
 		sm := css.Cascade(doc)
-		root, _ := LayoutDocument(doc, sm, 400, fakeMeasurer{}, nil)
-		if got := spacedText(root); strings.Count(got, "aa") != 1 || strings.Count(got, "cc") != 1 {
-			t.Errorf("%s: text = %q, want aa and cc once each", style, got)
-		}
-		// The container is visited several times, to measure it and to place
-		// it: each run must keep one anonymous block, not get one per visit.
+		LayoutDocument(doc, sm, 400, fakeMeasurer{}, nil)
 		blocks := 0
 		for n := range sm {
 			if n.Tag == AnonymousTag {

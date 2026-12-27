@@ -59,8 +59,10 @@ func (l *layouter) wrapLooseText(node *dom.Node, st *css.Style, inline bool) []*
 
 // anonymousNode returns the synthetic element that stands for the anonymous
 // block around run, some consecutive children of host, whose style is st. It
-// is built once per run and kept by the run's first node, for the reason
-// pseudoNodes gives. The children keep host as their Parent.
+// is built once per run and kept by the run's first node: a container inside an
+// inline block is laid out when that is measured and again when it is placed,
+// and the style map must not gain an entry each time. The children keep host as
+// their Parent.
 func (l *layouter) anonymousNode(host *dom.Node, st *css.Style, run []*dom.Node) *dom.Node {
 	if n, ok := l.anonNodes[run[0]]; ok {
 		return n
