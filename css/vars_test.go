@@ -433,6 +433,21 @@ func TestSelectorRootMatchesOnlyHTML(t *testing.T) {
 	if !sels[2].Matches(p) {
 		t.Error(":root p should match <p>")
 	}
+	// An element that is in no document is not the root of one.
+	dom.RemoveChild(html.Parent, html)
+	if sels[0].Matches(html) {
+		t.Error(":root should not match an <html> removed from its document")
+	}
+	if sels[2].Matches(p) {
+		t.Error(":root p should not match in a tree without a document")
+	}
+	detached := el("div", "", "")
+	if sels[0].Matches(detached) {
+		t.Error(":root should not match a new <div>")
+	}
+	if !ParseSelectorList(":not(:root)")[0].Matches(detached) {
+		t.Error(":not(:root) should match a new <div>")
+	}
 	// :root carries pseudo-class specificity (class-level, weight 100).
 	if got := sels[0].Specificity(); got != 100 {
 		t.Errorf(":root specificity = %d, want 100", got)

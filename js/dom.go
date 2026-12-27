@@ -1106,7 +1106,9 @@ func argStringOrEmpty(v goja.Value) string {
 func (b *binder) newDetachedXMLDocument(qualifiedName string) *goja.Object {
 	d := b.vm.NewObject()
 	if qualifiedName != "" {
-		d.Set("documentElement", b.wrap(dom.NewElement(qualifiedName)))
+		root := dom.NewElement(qualifiedName)
+		b.ownRoot(d, root)
+		d.Set("documentElement", b.wrap(root))
 	} else {
 		d.Set("documentElement", goja.Null())
 	}
@@ -1137,6 +1139,7 @@ func (b *binder) newDetachedHTMLDocument() *goja.Object {
 	dom.AppendChild(html, head)
 	dom.AppendChild(html, body)
 	d := b.vm.NewObject()
+	b.ownRoot(d, html)
 	d.Set("documentElement", b.wrap(html))
 	d.Set("head", b.wrap(head))
 	d.Set("body", b.wrap(body))
@@ -1144,6 +1147,14 @@ func (b *binder) newDetachedHTMLDocument() *goja.Object {
 		return b.wrap(dom.NewElement(call.Argument(0).String()))
 	})
 	return d
+}
+
+// ownRoot makes root the root element of the document that d stands for:
+// root.parentNode is d, and root matches ":root".
+func (b *binder) ownRoot(d *goja.Object, root *dom.Node) {
+	doc := &dom.Node{Type: dom.Document}
+	dom.AppendChild(doc, root)
+	b.cache[doc] = d
 }
 
 // newTreeWalker builds a real, working TreeWalker: `currentNode` (get/set)

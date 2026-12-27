@@ -1146,6 +1146,30 @@ func TestDocumentImplementationCreateDocument(t *testing.T) {
 	mustHave(t, logs, "de=null", "el=FOO", "ns=RECT", "named-de=ROOT")
 }
 
+// ":root" is the root element of a document: the page's, or one made by a
+// script, but never an element that is in no document.
+func TestRootSelectorNeedsADocument(t *testing.T) {
+	_, logs, _ := runJS(t, page(`
+		var html = document.documentElement, div = document.createElement('div');
+		console.log('page='+html.matches(':root')+' body='+document.body.matches(':root'));
+		console.log('new='+div.matches(':root')+' not='+div.matches(':not(:root)')+' closest='+div.closest(':root'));
+		div.innerHTML = '<b></b>';
+		console.log('under='+div.querySelector(':root > b'));
+		document.body.appendChild(div);
+		div.remove();
+		console.log('removed='+div.matches(':root'));
+
+		var d = document.implementation.createHTMLDocument('');
+		console.log('made='+d.documentElement.matches(':root')+' head='+d.head.matches(':root'));
+		console.log('parent='+(d.documentElement.parentNode === d)+' element='+d.documentElement.parentElement+
+			' connected='+d.documentElement.isConnected);
+		var x = document.implementation.createDocument(null, 'r', null);
+		console.log('xml='+x.documentElement.matches(':root')+' parent='+(x.documentElement.parentNode === x));
+	`))
+	mustHave(t, logs, "page=true body=false", "new=false not=true closest=null", "under=null", "removed=false",
+		"made=true head=false", "parent=true element=null connected=false", "xml=true parent=true")
+}
+
 func TestTreeWalkerNextNode(t *testing.T) {
 	// document.createTreeWalker returned a bare empty object, so calling
 	// nextNode() on it threw "Object has no member 'nextNode'" — confirmed
