@@ -18,6 +18,12 @@ The committed PNGs under `testdata/renders/` back every claim here. Reproduce
 them with the commands at the bottom. The measured-vs-Chrome numbers live in
 [`bench/REPORT.md`](bench/REPORT.md).
 
+## 2026-12-27 — selectors and counters among the top-level nodes of a shadow root
+
+- **Siblings**: the top-level elements of a shadow root were each treated as an only child. `+`, `~`, `:first-child`, `:last-child`, `:only-child`, the `:nth-*` and `*-of-type` pseudo-classes, and `:has(+ …)` / `:has(~ …)` now see their siblings, in style sheets and in `querySelector()`.
+- **`:root`** no longer matches them: it is only the root of the document.
+- **Counters**: a `counter-reset` on one of them now replaces the counter of the same name made by an earlier sibling. It used to nest in it (`1.1` instead of `1`).
+
 ## 2026-12-27 — shadow trees built by scripts are laid out; `ShadowRoot` has a script API
 
 - **Layout**: a page whose script built a shadow tree kept the layout it had before the script ran, unless the script also changed the light DOM. The page is now laid out again when a shadow tree changes.

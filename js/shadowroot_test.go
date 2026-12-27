@@ -42,6 +42,11 @@ func TestShadowRootScriptAPI(t *testing.T) {
 			out(S.childNodes.length, ids(S.children), S.childElementCount, S.firstChild.data, S.lastChild.data,
 				S.firstElementChild.id, S.lastElementChild.id, S.hasChildNodes())`,
 			"4 a,b 2 x y a b true"},
+		{"sibling selectors", `S.innerHTML = '<a id=a></a><b id=b></b><b id=c></b>'; var a = S.getElementById('a');
+			var got = [ids(S.querySelectorAll('a + b')), ids(S.querySelectorAll('a ~ b')), S.querySelector(':last-child').id,
+				a.matches(':first-child'), a.matches(':last-child'), a.matches(':root')];
+			S.removeChild(a); out(got.join(' '), ids(S.querySelectorAll(':first-child')), S.querySelector('a + b') === null)`,
+			"b b,c c true false false b true"},
 		{"no children", `out(S.childNodes.length, S.childElementCount, S.firstChild === null, S.lastChild === null,
 			S.firstElementChild === null, S.lastElementChild === null, S.hasChildNodes())`,
 			"0 0 true true true true false"},

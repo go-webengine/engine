@@ -361,6 +361,11 @@ func (c compound) matchesBase(n *dom.Node) bool {
 	if c.Root && elementParent(n) != nil {
 		return false
 	}
+	// The top-level elements of a shadow root have no element parent either,
+	// but the root of the document is never in a shadow tree.
+	if c.Root && n.ShadowHost != nil {
+		return false
+	}
 	if c.Tag != "" && c.Tag != n.Tag {
 		return false
 	}
@@ -722,12 +727,27 @@ func elementParent(n *dom.Node) *dom.Node {
 	return p
 }
 
+// shadowSiblings returns the top-level nodes of the shadow root that holds n
+// directly, n included, or nil for any other node. They are siblings, their
+// parent being the shadow root (DOM §4.2.2), but have no Parent here (see
+// dom.ShadowRoot): the functions below ask for them first.
+func shadowSiblings(n *dom.Node) []*dom.Node {
+	if n.Parent == nil && n.ShadowHost != nil && n.ShadowHost.Shadow != nil {
+		return n.ShadowHost.Shadow.Children
+	}
+	return nil
+}
+
 func prevElementSibling(n *dom.Node) *dom.Node {
-	if n.Parent == nil {
-		return nil
+	siblings := shadowSiblings(n)
+	if siblings == nil {
+		if n.Parent == nil {
+			return nil
+		}
+		siblings = n.Parent.Children
 	}
 	var prev *dom.Node
-	for _, c := range n.Parent.Children {
+	for _, c := range siblings {
 		if c == n {
 			return prev
 		}
@@ -739,11 +759,15 @@ func prevElementSibling(n *dom.Node) *dom.Node {
 }
 
 func nextElementSibling(n *dom.Node) *dom.Node {
-	if n.Parent == nil {
-		return nil
+	siblings := shadowSiblings(n)
+	if siblings == nil {
+		if n.Parent == nil {
+			return nil
+		}
+		siblings = n.Parent.Children
 	}
 	found := false
-	for _, c := range n.Parent.Children {
+	for _, c := range siblings {
 		if found && c.Type == dom.Element {
 			return c
 		}
@@ -756,83 +780,99 @@ func nextElementSibling(n *dom.Node) *dom.Node {
 
 // elementPosition returns n's 1-based position among its parent's element
 // children, in document order (":first-child" is position 1, matching
-// ":nth-child(1)") — a node with no parent (the document root) is always
-// position 1.
+// ":nth-child(1)") — a node with no siblings to count (the document root) is
+// always position 1.
 func elementPosition(n *dom.Node) int {
-	if n.Parent == nil {
-		return 1
-	}
-	pos := 0
-	for _, c := range n.Parent.Children {
-		if c.Type == dom.Element {
-			pos++
+	siblings := shadowSiblings(n)
+	if siblings == nil {
+		if n.Parent == nil {
+			return 1
 		}
+		siblings = n.Parent.Children
+	}
+	pos := 1
+	for _, c := range siblings {
 		if c == n {
 			return pos
 		}
+		if c.Type == dom.Element {
+			pos++
+		}
 	}
-	return pos
+	return pos - 1
 }
 
 // elementPositionOfType is elementPosition's same-tag-only analogue, for
 // ":nth-of-type"/":first-of-type": n's 1-based position among its parent's
 // element children that share n's own tag, in document order. A node with no
-// parent is always position 1.
+// siblings to count is always position 1.
 func elementPositionOfType(n *dom.Node) int {
-	if n.Parent == nil {
-		return 1
-	}
-	pos := 0
-	for _, c := range n.Parent.Children {
-		if c.Type == dom.Element && c.Tag == n.Tag {
-			pos++
+	siblings := shadowSiblings(n)
+	if siblings == nil {
+		if n.Parent == nil {
+			return 1
 		}
+		siblings = n.Parent.Children
+	}
+	pos := 1
+	for _, c := range siblings {
 		if c == n {
 			return pos
 		}
+		if c.Type == dom.Element && c.Tag == n.Tag {
+			pos++
+		}
 	}
-	return pos
+	return pos - 1
 }
 
 // elementPositionFromEnd is elementPosition counted from the END instead of
 // the start, for ":nth-last-child"/":last-child"-shaped needs: n's last
 // element sibling (or n itself, if n has none) is position 1. A node with no
-// parent is always position 1.
+// siblings to count is always position 1.
 func elementPositionFromEnd(n *dom.Node) int {
-	if n.Parent == nil {
-		return 1
-	}
-	pos := 0
-	for i := len(n.Parent.Children) - 1; i >= 0; i-- {
-		c := n.Parent.Children[i]
-		if c.Type == dom.Element {
-			pos++
+	siblings := shadowSiblings(n)
+	if siblings == nil {
+		if n.Parent == nil {
+			return 1
 		}
+		siblings = n.Parent.Children
+	}
+	pos := 1
+	for i := len(siblings) - 1; i >= 0; i-- {
+		c := siblings[i]
 		if c == n {
 			return pos
 		}
+		if c.Type == dom.Element {
+			pos++
+		}
 	}
-	return pos
+	return pos - 1
 }
 
 // elementPositionOfTypeFromEnd combines elementPositionOfType's same-tag-only
 // counting with elementPositionFromEnd's from-the-end direction, for
 // ":nth-last-of-type"/":last-of-type".
 func elementPositionOfTypeFromEnd(n *dom.Node) int {
-	if n.Parent == nil {
-		return 1
-	}
-	pos := 0
-	for i := len(n.Parent.Children) - 1; i >= 0; i-- {
-		c := n.Parent.Children[i]
-		if c.Type == dom.Element && c.Tag == n.Tag {
-			pos++
+	siblings := shadowSiblings(n)
+	if siblings == nil {
+		if n.Parent == nil {
+			return 1
 		}
+		siblings = n.Parent.Children
+	}
+	pos := 1
+	for i := len(siblings) - 1; i >= 0; i-- {
+		c := siblings[i]
 		if c == n {
 			return pos
 		}
+		if c.Type == dom.Element && c.Tag == n.Tag {
+			pos++
+		}
 	}
-	return pos
+	return pos - 1
 }
 
 // nthAnBRe matches the "An+B" grammar's general form: an optional signed
