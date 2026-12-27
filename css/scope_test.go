@@ -117,6 +117,20 @@ func TestInScopeLeavesTheSelector(t *testing.T) {
 	}
 }
 
+func TestInScopeOfADocumentIsTheRootElement(t *testing.T) {
+	root := mustParse(t, scopePage)
+	if root.Type != dom.Document {
+		t.Fatalf("the parsed page is a node of type %v, want a document", root.Type)
+	}
+	s := ParseSelectorList(":scope")[0].InScope(root)
+	if !s.Matches(dom.Find(root, "html")) {
+		t.Error("the root element is not matched")
+	}
+	if s.Matches(dom.Find(root, "body")) {
+		t.Error("an element below the root is matched")
+	}
+}
+
 func TestScopeSpecificity(t *testing.T) {
 	for selector, want := range map[string][3]int{
 		":scope":    {0, 1, 0},
