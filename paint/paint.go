@@ -1693,9 +1693,9 @@ func pixelRect(x0, y0, x1, y1 float64) image.Rectangle {
 	return image.Rect(edge(math.Floor(x0)), edge(math.Floor(y0)), edge(math.Ceil(x1)), edge(math.Ceil(y1)))
 }
 
-// pixelLimit is far beyond any canvas, and leaves room to add a margin to a
-// pixel coordinate even where int has 32 bits.
-const pixelLimit = 1 << 30
+// pixelLimit is far beyond any canvas. Twice the limit, the width of a
+// rectangle bounded on both sides, still fits in an int of 32 bits.
+const pixelLimit = 1 << 29
 
 // filterMargin returns the pixel margin a filter chain's spatial effects
 // (blur, drop-shadow) can spread beyond the element's own bounds — the same

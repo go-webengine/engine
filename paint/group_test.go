@@ -6,6 +6,7 @@ package paint
 import (
 	"image"
 	"image/color"
+	"math"
 	"testing"
 
 	"github.com/go-webengine/engine/css"
@@ -256,6 +257,15 @@ func TestGroupRowsHugeInlineBox(t *testing.T) {
 				t.Errorf("groupRows = [%d,%d), want [%d,%d)", y0, y1, tc.wantY0, tc.want)
 			}
 		})
+	}
+}
+
+// TestPixelRectSizeFitsInt32 checks that a rectangle bounded on every side has
+// a size that an int of 32 bits can hold.
+func TestPixelRectSizeFitsInt32(t *testing.T) {
+	r := pixelRect(-1e30, -1e30, 1e30, 1e30)
+	if w, h := int64(r.Max.X)-int64(r.Min.X), int64(r.Max.Y)-int64(r.Min.Y); w <= 0 || w > math.MaxInt32 || h <= 0 || h > math.MaxInt32 {
+		t.Errorf("pixelRect of a huge rectangle is %d x %d, want sizes within an int32", w, h)
 	}
 }
 
