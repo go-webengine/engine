@@ -1,0 +1,146 @@
+package css
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/go-webengine/engine/dom"
+)
+
+const scopePage = `<html id=h><body id=b><div id=d class="x&amp;y"><p id=p><i id=i></i></p></div></body></html>`
+
+// scopeMatches returns the ids of the elements of root that selector matches
+// with ":scope" standing for the element of id scope, or unbound when empty.
+func scopeMatches(t *testing.T, root *dom.Node, scope, selector string) string {
+	t.Helper()
+	var all []*dom.Node
+	byID := map[string]*dom.Node{}
+	var walk func(n *dom.Node)
+	walk = func(n *dom.Node) {
+		if n.Type == dom.Element {
+			all = append(all, n)
+			byID[n.ID()] = n
+		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(root)
+	sels := ParseSelectorList(selector)
+	if len(sels) == 0 {
+		t.Fatalf("%q is not understood", selector)
+	}
+	var ids []string
+	for _, n := range all {
+		for _, s := range sels {
+			if scope != "" {
+				s = s.InScope(byID[scope])
+			}
+			if s.Matches(n) {
+				ids = append(ids, n.ID())
+				break
+			}
+		}
+	}
+	return strings.Join(ids, " ")
+}
+
+func TestScopeMatching(t *testing.T) {
+	root := mustParse(t, scopePage)
+	for _, c := range []struct{ scope, selector, want string }{
+		{"", ":scope", "h"},
+		{"", "&", "h"},
+		{"", ":scope > body", "b"},
+		{"", "[id]:not(:scope)", "b d p i"},
+		{"d", ":scope", "d"},
+		{"d", ":scope > *", "p"},
+		{"d", ":scope *", "p i"},
+		{"d", "div:scope", "d"},
+		{"d", "p:scope", ""},
+		{"d", ":scope#d", "d"},
+		{"d", "*:scope", "d"},
+		{"d", "#p:not(:scope)", "p"},
+		{"p", "#p:not(:scope)", ""},
+		{"p", ":has(> :scope)", "d"},
+		{"d", "&", "d"},
+		{"d", "& &", ""},
+		{"d", "&& > p", "p"},
+		{"d", "div&", "d"},
+		{"d", "&#d", "d"},
+		{"d", "&#p", ""},
+		{"d", "&:not(p)", "d"},
+		{"d", ":not(p)&", "d"},
+		{"d", "&:hover", ""},
+		{"d", ":is(&, #i)", "d i"},
+		// An escaped "&" belongs to the class name.
+		{"p", `.x\&y`, "d"},
+		{"p", `.x\&y&`, ""},
+		{"d", `.x\&y&`, "d"},
+		{"d", `[class="x&y"]`, "d"},
+		{"p", `[class="x&y"]`, "d"},
+	} {
+		if got := scopeMatches(t, root, c.scope, c.selector); got != c.want {
+			t.Errorf("%q in scope %q matches %q, want %q", c.selector, c.scope, got, c.want)
+		}
+	}
+}
+
+// TestScopeIsNoElement: nothing is the scope of a fragment.
+func TestScopeIsNoElement(t *testing.T) {
+	p := el("p", "p", "")
+	f := &dom.Node{Type: dom.Element, Tag: "#fragment", Children: []*dom.Node{p}}
+	p.Parent = f
+	for _, selector := range []string{":scope", ":scope > p", "& > p"} {
+		s := ParseSelectorList(selector)[0].InScope(f)
+		if s.Matches(p) || s.Matches(f) {
+			t.Errorf("%q matches in a fragment", selector)
+		}
+	}
+}
+
+// TestInScopeLeavesTheSelector: a selector can be used for several scopes.
+func TestInScopeLeavesTheSelector(t *testing.T) {
+	root := mustParse(t, scopePage)
+	html := dom.Find(root, "html")
+	p := dom.Find(root, "p")
+	for _, selector := range []string{":scope", ":is(html):scope", ":root:not(:not(:scope))"} {
+		s := ParseSelectorList(selector)[0]
+		s.InScope(p)
+		if !s.Matches(html) || s.Matches(p) {
+			t.Errorf("%q changed", selector)
+		}
+	}
+	s := ParseSelectorList("html:has(> :scope), body:has(> :scope)")[1]
+	s.InScope(dom.Find(root, "div"))
+	if s.Matches(dom.Find(root, "body")) {
+		t.Error("the argument of :has() changed")
+	}
+}
+
+func TestScopeSpecificity(t *testing.T) {
+	for selector, want := range map[string][3]int{
+		":scope":   {0, 1, 0},
+		"p:scope":  {0, 1, 1},
+		"#a:scope": {1, 1, 0},
+	} {
+		a, b, c := ParseSelectorList(selector)[0].parts[0].specificity()
+		if got := [3]int{a, b, c}; got != want {
+			t.Errorf("%q has specificity %v, want %v", selector, got, want)
+		}
+	}
+}
+
+// TestScopeInStylesheet: ":scope" is the root element in a stylesheet, and a
+// rule nested in another one, which is not supported, does not leak out of it.
+func TestScopeInStylesheet(t *testing.T) {
+	root, styles := parseAndCascade(t, `<html><head><style>
+		:scope { width: 9px }
+		.a { color: rgb(1, 2, 3); & .b { width: 7px } &:not(.c) { width: 7px } }
+	</style></head><body><p class="b">x</p></body></html>`)
+	if got := styles[dom.Find(root, "html")].Width; got != (Length{Px: 9}) {
+		t.Errorf("the root element has width %v, want 9px", got)
+	}
+	if got := styles[dom.Find(root, "p")].Width; got == (Length{Px: 7}) {
+		t.Error("a nested rule reaches <p>")
+	}
+}

@@ -248,6 +248,9 @@ type compound struct {
 	// shape (a list of simple/compound selectors, here to be MATCHED rather
 	// than negated).
 	HostSelector []compound
+	// Scope is the element that ":scope" or "&" stands for, nil without them
+	// (see scope.go).
+	Scope *dom.Node
 	// Part is the argument of "::part(<name>)" — this compound's OWN
 	// tag/class/id/attrs must match the enclosing shadow tree's HOST element
 	// (exactly like a Host compound), while separately requiring the
@@ -365,6 +368,9 @@ func (c compound) matchesBase(n *dom.Node) bool {
 	// element parent either, but the root of a document is never in a shadow
 	// tree, and has the document for parent.
 	if c.Root && (n.ShadowHost != nil || n.Parent == nil) {
+		return false
+	}
+	if c.Scope != nil && !c.inScope(n) {
 		return false
 	}
 	if c.Tag != "" && c.Tag != n.Tag {
@@ -540,6 +546,9 @@ func (c compound) specificity() (idCount, classCount, tagCount int) {
 	classCount = len(c.Classes)
 	if c.Root {
 		classCount++ // a pseudo-class contributes class-level specificity
+	}
+	if c.Scope != nil {
+		classCount++ // ":scope" is a pseudo-class too
 	}
 	if c.Dynamic {
 		classCount++ // a dynamic pseudo-class also contributes class-level weight
@@ -1417,6 +1426,8 @@ func parseSimple(s string, depth int) (compound, bool) {
 		switch name {
 		case "root":
 			c.Root = true
+		case "scope":
+			c.Scope = scopeIsRoot
 		case "checked":
 			c.Checked = true
 		case "disabled":
@@ -1520,6 +1531,9 @@ func parseSimple(s string, depth int) (compound, bool) {
 	}
 	s = base
 	s, c.Attrs = extractAttrSelectors(s)
+	if rest, found := cutNesting(s); found {
+		s, c.Scope = rest, scopeIsRoot
+	}
 	if s == "*" {
 		c.Univ = true
 		return c, true
@@ -1551,6 +1565,9 @@ func parseSimple(s string, depth int) (compound, bool) {
 		case '#':
 			c.ID = p.name
 		}
+	}
+	if c.Scope != nil {
+		return c, true
 	}
 	// A compound with no tag/class/id and no modelled pseudo/attribute reduces to
 	// nothing — a bare "::before" is dropped. A bare ":hover"/":checked"/
@@ -1649,7 +1666,7 @@ func pseudoEnd(p string) int {
 			if depth > 0 {
 				depth--
 			}
-		case '.', '#', '[':
+		case '.', '#', '[', '&':
 			if depth == 0 {
 				return i
 			}

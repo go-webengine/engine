@@ -18,6 +18,11 @@ The committed PNGs under `testdata/renders/` back every claim here. Reproduce
 them with the commands at the bottom. The measured-vs-Chrome numbers live in
 [`bench/REPORT.md`](bench/REPORT.md).
 
+## 2026-12-27 — `:scope` matches
+
+- **`:scope` in `querySelector`, `querySelectorAll`, `matches` and `closest`**: it matched nothing. It now matches the element the method is called on, so `list.querySelectorAll(':scope > li')` returns the direct children. jQuery writes `find('> li')` this way. Called on a document, `:scope` is the root element. Called on a fragment or a shadow root, it matches nothing: Selectors 4 describes a virtual scoping root there, but the web platform tests expect no result, and the engine follows the tests.
+- **`:scope` and a top-level `&` in a style sheet**: they match the root element of the document. Limits: in a shadow tree's own style sheet they still match nothing, where the standard says the host, and nested rules are still not supported.
+
 ## 2026-12-27 — an invalid selector throws
 
 - **`querySelector`, `querySelectorAll`, `matches`, `closest`**: given a selector that is not valid CSS, such as `div:visible`, `[a=1]` or an empty string, they returned nothing, as if no element matched. They now throw a `SyntaxError` `DOMException`, on elements, documents, fragments and shadow roots. Libraries such as jQuery rely on this: they use their own selector engine only when the native call throws. A valid selector that the engine cannot match still returns nothing. Style sheets are read as before.
