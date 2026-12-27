@@ -199,6 +199,8 @@ func TestRemovedNodesLeaveTheShadowTree(t *testing.T) {
 	AppendChild(box, b)
 	sr.AppendChild(box)
 	assertHeldBy(t, box, sr.Host)
+	RemoveChild(NewElement("p"), a) // not its parent: nothing happens
+	assertHeldBy(t, a, sr.Host)
 	RemoveChild(box, a)
 	assertHeldBy(t, a, nil)
 	clearChildren(box)

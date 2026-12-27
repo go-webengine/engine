@@ -83,11 +83,13 @@ func RemoveChild(parent, child *Node) {
 	if parent == nil || child == nil {
 		return
 	}
+	if child.Parent == parent {
+		joinTree(child, nil)
+	}
 	for i, c := range parent.Children {
 		if c == child {
 			parent.Children = append(parent.Children[:i:i], parent.Children[i+1:]...)
 			child.Parent = nil
-			joinTree(child, nil)
 			return
 		}
 	}
