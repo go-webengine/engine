@@ -47,7 +47,8 @@ func isFragment(n *Node) bool {
 }
 
 // AppendChild appends child to parent's child list, first detaching child from
-// any current parent. Nil operands and self-appends are no-ops.
+// any current parent. Nil operands and self-appends are no-ops, and so is a child
+// that contains parent (see HasAncestor).
 //
 // A DocumentFragment child is unwrapped per spec (see isFragment's own doc
 // comment) rather than inserted as itself — confirmed live on caniuse.com's
@@ -67,8 +68,12 @@ func AppendChild(parent, child *Node) {
 		}
 		return
 	}
+	if HasAncestor(parent, child) {
+		return
+	}
 	detach(child)
 	child.Parent = parent
+	joinTree(child, parent.ShadowHost)
 	parent.Children = append(parent.Children, child)
 }
 
@@ -77,6 +82,9 @@ func AppendChild(parent, child *Node) {
 func RemoveChild(parent, child *Node) {
 	if parent == nil || child == nil {
 		return
+	}
+	if child.Parent == parent {
+		joinTree(child, nil)
 	}
 	for i, c := range parent.Children {
 		if c == child {
@@ -89,7 +97,8 @@ func RemoveChild(parent, child *Node) {
 
 // InsertBefore inserts newChild immediately before ref among parent's children,
 // detaching newChild from any current parent first. If ref is nil or not a child
-// of parent, newChild is appended.
+// of parent, newChild is appended. A newChild that contains parent is refused
+// (see HasAncestor).
 //
 // A DocumentFragment newChild is unwrapped per spec, same as AppendChild's own
 // identical case (see isFragment's own doc comment): each of its children is
@@ -104,8 +113,12 @@ func InsertBefore(parent, newChild, ref *Node) {
 		}
 		return
 	}
+	if HasAncestor(parent, newChild) {
+		return
+	}
 	detach(newChild)
 	newChild.Parent = parent
+	joinTree(newChild, parent.ShadowHost)
 	if ref != nil {
 		for i, c := range parent.Children {
 			if c == ref {
@@ -118,11 +131,45 @@ func InsertBefore(parent, newChild, ref *Node) {
 	parent.Children = append(parent.Children, newChild)
 }
 
-// detach removes n from its current parent, if any.
+// detach removes n from its current parent, or from the shadow root that holds
+// it at its top level, if any.
 func detach(n *Node) {
 	if n.Parent != nil {
 		RemoveChild(n.Parent, n)
 	}
+	if sr := HoldingShadowRoot(n); sr != nil {
+		sr.RemoveChild(n)
+	}
+}
+
+// joinTree records that n and its descendants now belong to the shadow tree of
+// host, or to no shadow tree when host is nil. Every node of a tree carries the
+// same ShadowHost, so a subtree that already has the right one is left alone,
+// which keeps the ordinary light-DOM insertion free of any walk.
+func joinTree(n, host *Node) {
+	if n.ShadowHost != host {
+		markShadowHost(n, host)
+	}
+}
+
+// HasAncestor reports whether ancestor is n itself or one of its ancestors,
+// going from a shadow tree to the element that hosts it: the DOM standard's
+// "host-including inclusive ancestor". Inserting such a node into n would close
+// a loop, which the standard forbids and which every walk of the tree relies on
+// never happening. A node that holds nothing is nobody else's ancestor, so
+// inserting a leaf costs no walk however deep n is.
+func HasAncestor(n, ancestor *Node) bool {
+	if ancestor == nil || len(ancestor.Children) == 0 && ancestor.Shadow == nil {
+		return n != nil && n == ancestor
+	}
+	for n != nil && n != ancestor {
+		if n.Parent != nil {
+			n = n.Parent
+		} else {
+			n = n.ShadowHost
+		}
+	}
+	return n != nil
 }
 
 // TextContent returns the concatenation of every descendant text node's data,
@@ -155,6 +202,7 @@ func SetTextContent(n *Node, text string) {
 func clearChildren(n *Node) {
 	for _, c := range n.Children {
 		c.Parent = nil
+		joinTree(c, nil)
 	}
 	n.Children = nil
 }

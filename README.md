@@ -344,7 +344,8 @@ PNGs, measured vs headless Chrome) is in [`FIDELITY.md`](FIDELITY.md) and
   (round 183) imperative `attachShadow()`/`customElements.define()` —
   upgrading an already-parsed element whose constructor attaches a shadow
   tree, the custom-element polyfill idiom confirmed live on
-  developer.apple.com.
+  developer.apple.com. Scripts can fill a `ShadowRoot` through `innerHTML`,
+  `append` and the other DOM methods, query it and listen to its events.
 - **Images**: `<img>` over http(s) + `data:` (PNG/JPEG) and **SVG**
   ([go-gfx/oksvg](https://github.com/go-gfx/oksvg), a fork of srwiley/oksvg
   with `clipPath`, over rasterx) via `<img *.svg>`, `data:image/svg+xml` and **inline `<svg>`**.

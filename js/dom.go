@@ -91,7 +91,7 @@ func (b *binder) defineText(o *goja.Object, n *dom.Node) {
 	b.accessor(o, "data",
 		func() goja.Value { return b.vm.ToValue(n.Text) },
 		func(v goja.Value) { n.Text = v.String() })
-	b.accessor(o, "parentNode", func() goja.Value { return b.wrap(n.Parent) }, nil)
+	b.accessor(o, "parentNode", func() goja.Value { return b.parentNode(n) }, nil)
 	b.accessor(o, "parentElement", func() goja.Value { return b.wrap(elementParent(n)) }, nil)
 	b.accessor(o, "nextSibling", func() goja.Value { return b.wrap(nextSibling(n)) }, nil)
 	b.accessor(o, "previousSibling", func() goja.Value { return b.wrap(prevSibling(n)) }, nil)
@@ -101,7 +101,7 @@ func (b *binder) defineText(o *goja.Object, n *dom.Node) {
 		if opts, ok := call.Argument(0).(*goja.Object); ok {
 			composed = optBool(opts, "composed")
 		}
-		return b.wrap(getRootNode(n, composed))
+		return b.rootNode(n, composed)
 	})
 	o.Set("compareDocumentPosition", func(call goja.FunctionCall) goja.Value {
 		return b.vm.ToValue(compareDocumentPosition(n, b.node(call.Argument(0))))
@@ -126,7 +126,7 @@ func (b *binder) defineComment(o *goja.Object, n *dom.Node) {
 	b.accessor(o, "nodeValue",
 		func() goja.Value { return b.vm.ToValue(n.Text) },
 		func(v goja.Value) { n.Text = v.String() })
-	b.accessor(o, "parentNode", func() goja.Value { return b.wrap(n.Parent) }, nil)
+	b.accessor(o, "parentNode", func() goja.Value { return b.parentNode(n) }, nil)
 	b.accessor(o, "parentElement", func() goja.Value { return b.wrap(elementParent(n)) }, nil)
 	b.accessor(o, "nextSibling", func() goja.Value { return b.wrap(nextSibling(n)) }, nil)
 	b.accessor(o, "previousSibling", func() goja.Value { return b.wrap(prevSibling(n)) }, nil)
@@ -136,12 +136,16 @@ func (b *binder) defineComment(o *goja.Object, n *dom.Node) {
 		if opts, ok := call.Argument(0).(*goja.Object); ok {
 			composed = optBool(opts, "composed")
 		}
-		return b.wrap(getRootNode(n, composed))
+		return b.rootNode(n, composed)
 	})
 	o.Set("compareDocumentPosition", func(call goja.FunctionCall) goja.Value {
 		return b.vm.ToValue(compareDocumentPosition(n, b.node(call.Argument(0))))
 	})
 	o.Set("remove", func(goja.FunctionCall) goja.Value {
+		if sr := dom.HoldingShadowRoot(n); sr != nil {
+			b.shadowRemove(sr, n)
+			return goja.Undefined()
+		}
 		if n.Parent != nil {
 			dom.RemoveChild(n.Parent, n)
 		}
@@ -265,7 +269,7 @@ func (b *binder) defineElement(o *goja.Object, n *dom.Node) {
 	b.accessor(o, "children", func() goja.Value { return b.wrapList(elementChildren(n)) }, nil)
 	b.accessor(o, "childNodes", func() goja.Value { return b.wrapList(n.Children) }, nil)
 	b.accessor(o, "childElementCount", func() goja.Value { return b.vm.ToValue(len(elementChildren(n))) }, nil)
-	b.accessor(o, "parentNode", func() goja.Value { return b.wrap(n.Parent) }, nil)
+	b.accessor(o, "parentNode", func() goja.Value { return b.parentNode(n) }, nil)
 	b.accessor(o, "parentElement", func() goja.Value { return b.wrap(elementParent(n)) }, nil)
 	b.accessor(o, "firstChild", func() goja.Value { return b.wrap(firstChild(n)) }, nil)
 	b.accessor(o, "lastChild", func() goja.Value { return b.wrap(lastChild(n)) }, nil)
@@ -281,7 +285,7 @@ func (b *binder) defineElement(o *goja.Object, n *dom.Node) {
 		if opts, ok := call.Argument(0).(*goja.Object); ok {
 			composed = optBool(opts, "composed")
 		}
-		return b.wrap(getRootNode(n, composed))
+		return b.rootNode(n, composed)
 	})
 	o.Set("compareDocumentPosition", func(call goja.FunctionCall) goja.Value {
 		return b.vm.ToValue(compareDocumentPosition(n, b.node(call.Argument(0))))
@@ -400,6 +404,10 @@ func (b *binder) defineElement(o *goja.Object, n *dom.Node) {
 		return b.wrap(neu)
 	})
 	o.Set("remove", func(goja.FunctionCall) goja.Value {
+		if sr := dom.HoldingShadowRoot(n); sr != nil {
+			b.shadowRemove(sr, n)
+			return goja.Undefined()
+		}
 		if n.Parent != nil {
 			parent := n.Parent
 			dom.RemoveChild(parent, n)
@@ -419,6 +427,12 @@ func (b *binder) defineElement(o *goja.Object, n *dom.Node) {
 	// sibling reference as one of the arguments) — real-world usage
 	// overwhelmingly passes newly-created nodes or strings, never that.
 	o.Set("before", func(call goja.FunctionCall) goja.Value {
+		if sr := dom.HoldingShadowRoot(n); sr != nil {
+			for _, child := range b.coerceNodes(sr, call.Arguments) {
+				b.shadowInsert(sr, child, n)
+			}
+			return goja.Undefined()
+		}
 		if n.Parent == nil {
 			return goja.Undefined()
 		}
@@ -431,6 +445,13 @@ func (b *binder) defineElement(o *goja.Object, n *dom.Node) {
 		return goja.Undefined()
 	})
 	o.Set("after", func(call goja.FunctionCall) goja.Value {
+		if sr := dom.HoldingShadowRoot(n); sr != nil {
+			ref := nextSibling(n)
+			for _, child := range b.coerceNodes(sr, call.Arguments) {
+				b.shadowInsert(sr, child, ref)
+			}
+			return goja.Undefined()
+		}
 		if n.Parent == nil {
 			return goja.Undefined()
 		}
@@ -444,6 +465,10 @@ func (b *binder) defineElement(o *goja.Object, n *dom.Node) {
 		return goja.Undefined()
 	})
 	o.Set("replaceWith", func(call goja.FunctionCall) goja.Value {
+		if sr := dom.HoldingShadowRoot(n); sr != nil {
+			b.shadowReplace(sr, n, b.coerceNodes(sr, call.Arguments))
+			return goja.Undefined()
+		}
 		if n.Parent == nil {
 			return goja.Undefined()
 		}
@@ -560,7 +585,9 @@ func (b *binder) defineElement(o *goja.Object, n *dom.Node) {
 	o.Set("focus", func(goja.FunctionCall) goja.Value { return goja.Undefined() })
 	o.Set("blur", func(goja.FunctionCall) goja.Value { return goja.Undefined() })
 	o.Set("click", func(goja.FunctionCall) goja.Value {
-		b.dispatch(n, "click", b.newEvent("click"))
+		ev := b.newEvent("click")
+		ev.Set("composed", composedEvent("click"))
+		b.dispatch(n, "click", ev)
 		return goja.Undefined()
 	})
 	o.Set("scrollIntoView", func(goja.FunctionCall) goja.Value { return goja.Undefined() })
@@ -1288,6 +1315,10 @@ func (b *binder) closest(n *dom.Node, selector string) *dom.Node {
 func (b *binder) insertAdjacent(n *dom.Node, position string, node *dom.Node) *dom.Node {
 	switch position {
 	case "beforebegin":
+		if sr := dom.HoldingShadowRoot(n); sr != nil {
+			b.shadowInsert(sr, node, n)
+			return node
+		}
 		if n.Parent == nil {
 			return nil
 		}
@@ -1297,6 +1328,10 @@ func (b *binder) insertAdjacent(n *dom.Node, position string, node *dom.Node) *d
 	case "beforeend":
 		dom.AppendChild(n, node)
 	case "afterend":
+		if sr := dom.HoldingShadowRoot(n); sr != nil {
+			b.shadowInsert(sr, node, nextSibling(n))
+			return node
+		}
 		if n.Parent == nil {
 			return nil
 		}
@@ -1325,12 +1360,23 @@ func (b *binder) insertAdjacentHTML(n *dom.Node, position, htmlSrc string) {
 			dom.InsertBefore(n, c, ref)
 		}
 	case "beforebegin":
+		if sr := dom.HoldingShadowRoot(n); sr != nil {
+			for _, c := range nodes {
+				b.shadowInsert(sr, c, n)
+			}
+		}
 		if n.Parent != nil {
 			for _, c := range nodes {
 				dom.InsertBefore(n.Parent, c, n)
 			}
 		}
 	case "afterend":
+		if sr := dom.HoldingShadowRoot(n); sr != nil {
+			ref := nextSibling(n)
+			for _, c := range nodes {
+				b.shadowInsert(sr, c, ref)
+			}
+		}
 		if n.Parent != nil {
 			ref := nextSibling(n)
 			for _, c := range nodes {
@@ -1672,7 +1718,12 @@ func lastElementChild(n *dom.Node) *dom.Node {
 	return nil
 }
 
+// siblings returns the list n is in: its parent's children, or those of the
+// shadow root n is directly in, which is no Node.Parent.
 func siblings(n *dom.Node) []*dom.Node {
+	if sr := dom.HoldingShadowRoot(n); sr != nil && !isShadowNode(n) {
+		return sr.Children
+	}
 	if n.Parent == nil {
 		return nil
 	}
@@ -1739,7 +1790,9 @@ func contains(root, target *dom.Node) bool {
 	return false
 }
 
-func rooted(n, root *dom.Node) bool { return contains(root, n) }
+// rooted reports whether n is in root's tree, the shadow trees of its elements
+// included: what isConnected asks of a document.
+func rooted(n, root *dom.Node) bool { return dom.HasAncestor(n, root) }
 
 // Node.compareDocumentPosition's own bitmask constants (DOM Standard §4.4).
 const (
@@ -1761,6 +1814,17 @@ func compareDocumentPosition(n, other *dom.Node) int {
 	if n == other {
 		return 0
 	}
+	if sr := sharedShadowRoot(n, other); sr != nil {
+		switch {
+		case isShadowNode(other):
+			return docPositionContains | docPositionPreceding
+		case isShadowNode(n):
+			return docPositionContainedBy | docPositionFollowing
+		case precedesInTreeOrder(shadowView(sr), other, n):
+			return docPositionPreceding
+		}
+		return docPositionFollowing
+	}
 	if other == nil || getRootNode(n, false) != getRootNode(other, false) {
 		// Disconnected: the spec requires SOME consistent PRECEDING/FOLLOWING
 		// pick, not a particular one — pointer-address ordering (the spec's
@@ -1781,6 +1845,25 @@ func compareDocumentPosition(n, other *dom.Node) int {
 		return docPositionPreceding
 	}
 	return docPositionFollowing
+}
+
+// sharedShadowRoot returns the shadow root whose tree holds both n and other
+// under two different top nodes (either may be the node that stands for the
+// root itself), and nil otherwise: two nodes under one top have a common
+// ancestor, and are compared as any others.
+func sharedShadowRoot(n, other *dom.Node) *dom.ShadowRoot {
+	if other == nil {
+		return nil
+	}
+	a, c := getRootNode(n, false), getRootNode(other, false)
+	if a == c {
+		return nil
+	}
+	sr := dom.HoldingShadowRoot(a)
+	if sr != dom.HoldingShadowRoot(c) {
+		return nil
+	}
+	return sr
 }
 
 // precedesInTreeOrder reports whether a is encountered before b in a

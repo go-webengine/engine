@@ -84,19 +84,14 @@ func (b *binder) wrapShadowRoot(sr *dom.ShadowRoot) goja.Value {
 		b.shadowCache = map[*dom.ShadowRoot]*goja.Object{}
 	}
 	b.shadowCache[sr] = o
+	// What wraps the root's node, an event's target say, finds the root.
+	b.cache[b.shadowNode(sr)] = o
 	b.accessor(o, "host", func() goja.Value { return b.wrap(sr.Host) }, nil)
 	// "open"/"closed" are not recorded (dom.ShadowRoot's own doc comment) —
 	// reporting "open" unconditionally matches the one confirmed real caller,
 	// which always passes {mode:"open"}.
 	b.accessor(o, "mode", func() goja.Value { return b.vm.ToValue("open") }, nil)
-	o.Set("appendChild", func(call goja.FunctionCall) goja.Value {
-		child := b.node(call.Argument(0))
-		if child == nil {
-			return goja.Null()
-		}
-		sr.AppendChild(child)
-		return call.Argument(0)
-	})
+	b.defineShadowRoot(o, sr)
 	if p := b.protos["ShadowRoot"]; p != nil {
 		_ = o.SetPrototype(p)
 	}

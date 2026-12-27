@@ -102,6 +102,11 @@ func (b *binder) removeListener(n *dom.Node, typ string, handler goja.Value) {
 // kept live across the walk. Handler errors/panics are contained per node,
 // same as before this walked more than one node.
 //
+// An event of a shadow tree visits the shadow root too, and stops there unless
+// event.composed is true. It then goes on at the root's host, which becomes its
+// target: what is outside a shadow tree does not see the nodes inside. The slot
+// a light child is shown in is not part of that child's path.
+//
 // Scope: does not continue past the document root to a window-level
 // listener (window has no place in n's Parent chain) — document-level
 // delegation, the common real-world case, works; window-level does not yet.
@@ -112,7 +117,7 @@ func (b *binder) dispatch(n *dom.Node, typ string, event goja.Value) {
 	// stopPropagation (later listeners on this same node still run) and
 	// stopImmediatePropagation (they don't) that a single flag would blur.
 	stopped, stoppedImmediate := false, false
-	bubbles := false
+	bubbles, composed := false, false
 	if obj != nil {
 		obj.Set("target", b.wrap(n))
 		obj.Set("stopPropagation", func(goja.FunctionCall) goja.Value { stopped = true; return goja.Undefined() })
@@ -123,37 +128,48 @@ func (b *binder) dispatch(n *dom.Node, typ string, event goja.Value) {
 		if bv := obj.Get("bubbles"); bv != nil {
 			bubbles = bv.ToBoolean()
 		}
+		if cv := obj.Get("composed"); cv != nil {
+			composed = cv.ToBoolean()
+		}
 	}
 
-	for cur := n; cur != nil; cur = cur.Parent {
-		if m := b.listeners[cur]; m != nil {
-			self := b.wrap(cur)
-			if cur == b.windowNode || cur == b.docNode {
-				self = b.vm.GlobalObject()
-			}
-			if obj != nil {
-				obj.Set("currentTarget", self)
-			}
-			// Copy so a handler that mutates the list mid-dispatch is safe.
-			hs := append([]*eventListenerEntry(nil), m[typ]...)
-			for _, e := range hs {
-				// Per the DOM standard's own "inner invoke" (§2.9): a once
-				// listener is removed BEFORE its callback runs, not after.
-				// {once: true} is real, live usage — caniuse.com's own
-				// ad-network bundle.js (already load-bearing elsewhere in
-				// this session, see cloneNode's own importNode doc comment)
-				// calls addEventListener("featureRendered", cb, {once:true}).
-				if e.once {
-					b.removeListener(cur, typ, e.handler)
+	for target := n; target != nil; target = treeHost(target) {
+		if obj != nil && target != n {
+			obj.Set("target", b.wrap(target))
+		}
+		for cur := target; cur != nil; cur = b.eventParent(cur) {
+			if m := b.listeners[cur]; m != nil {
+				self := b.wrap(cur)
+				if cur == b.windowNode || cur == b.docNode {
+					self = b.vm.GlobalObject()
 				}
-				fn := b.handlerFunc(e.handler)
-				b.callSafely(fn, self, event)
-				if stoppedImmediate {
-					break
+				if obj != nil {
+					obj.Set("currentTarget", self)
 				}
+				// Copy so a handler that mutates the list mid-dispatch is safe.
+				hs := append([]*eventListenerEntry(nil), m[typ]...)
+				for _, e := range hs {
+					// Per the DOM standard's own "inner invoke" (§2.9): a once
+					// listener is removed BEFORE its callback runs, not after.
+					// {once: true} is real, live usage — caniuse.com's own
+					// ad-network bundle.js (already load-bearing elsewhere in
+					// this session, see cloneNode's own importNode doc comment)
+					// calls addEventListener("featureRendered", cb, {once:true}).
+					if e.once {
+						b.removeListener(cur, typ, e.handler)
+					}
+					fn := b.handlerFunc(e.handler)
+					b.callSafely(fn, self, event)
+					if stoppedImmediate {
+						break
+					}
+				}
+			}
+			if stopped || !bubbles {
+				break
 			}
 		}
-		if stopped || !bubbles {
+		if stopped || !composed {
 			break
 		}
 	}
@@ -186,6 +202,7 @@ func (b *binder) newEvent(typ string) *goja.Object {
 	o.Set("type", typ)
 	o.Set("bubbles", false)
 	o.Set("cancelable", false)
+	o.Set("composed", false)
 	o.Set("defaultPrevented", false)
 	o.Set("target", goja.Null())
 	o.Set("currentTarget", goja.Null())
@@ -243,7 +260,8 @@ func (b *binder) installConstructors(g *goja.Object) {
 	})
 }
 
-// applyEventInit copies the bubbles/cancelable flags from an EventInit dict.
+// applyEventInit copies the bubbles, cancelable and composed flags from an
+// EventInit dict.
 func applyEventInit(ev *goja.Object, init goja.Value) {
 	obj, ok := init.(*goja.Object)
 	if !ok {
@@ -255,6 +273,25 @@ func applyEventInit(ev *goja.Object, init goja.Value) {
 	if v := obj.Get("cancelable"); v != nil && !goja.IsUndefined(v) {
 		ev.Set("cancelable", v.ToBoolean())
 	}
+	if v := obj.Get("composed"); v != nil && !goja.IsUndefined(v) {
+		ev.Set("composed", v.ToBoolean())
+	}
+}
+
+// composedEvent reports whether an event of type typ, made for a user's action
+// or by the engine, leaves the shadow tree it happens in: focus, keyboard,
+// input, mouse, pointer and touch events do, a form's own events do not.
+func composedEvent(typ string) bool {
+	switch typ {
+	case "focus", "blur", "focusin", "focusout",
+		"keydown", "keyup", "keypress", "beforeinput", "input",
+		"click", "dblclick", "auxclick", "contextmenu", "wheel",
+		"mousedown", "mouseup", "mousemove", "mouseover", "mouseout",
+		"pointerdown", "pointerup", "pointermove", "pointerover", "pointerout", "pointercancel",
+		"touchstart", "touchend", "touchmove", "touchcancel":
+		return true
+	}
+	return false
 }
 
 // buildURL constructs a WHATWG-ish URL object (a subset: the parsed components).
