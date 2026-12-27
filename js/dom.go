@@ -169,6 +169,13 @@ func (b *binder) defineElement(o *goja.Object, n *dom.Node) {
 	b.accessor(o, "tagName", func() goja.Value { return b.vm.ToValue(strings.ToUpper(n.Tag)) }, nil)
 	b.accessor(o, "nodeName", func() goja.Value { return b.vm.ToValue(strings.ToUpper(n.Tag)) }, nil)
 	b.accessor(o, "localName", func() goja.Value { return b.vm.ToValue(n.Tag) }, nil)
+	if n.Tag == shadowTag {
+		// A DocumentFragment is held as an element, but is not one.
+		b.accessor(o, "nodeType", func() goja.Value { return b.vm.ToValue(11) }, nil)
+		b.accessor(o, "nodeName", func() goja.Value { return b.vm.ToValue("#document-fragment") }, nil)
+		b.accessor(o, "tagName", goja.Undefined, nil)
+		b.accessor(o, "localName", goja.Undefined, nil)
+	}
 
 	b.accessor(o, "id",
 		func() goja.Value { return b.vm.ToValue(n.ID()) },
@@ -1653,9 +1660,11 @@ func elementChildren(n *dom.Node) []*dom.Node {
 	return out
 }
 
+// elementParent returns the nearest element above n, or nil. A fragment is held
+// as a dom.Element node but is not an element, so it is never returned.
 func elementParent(n *dom.Node) *dom.Node {
 	p := n.Parent
-	for p != nil && p.Type != dom.Element {
+	for p != nil && (p.Type != dom.Element || p.Tag == shadowTag) {
 		p = p.Parent
 	}
 	return p

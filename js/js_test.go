@@ -544,7 +544,8 @@ func TestDocumentMisc(t *testing.T) {
 	_, logs, _ := runJS(t, page(`
 		console.log('ns='+document.createElementNS('svg','rect').tagName);
 		console.log('cmt='+document.createComment('c').nodeType);
-		console.log('frag='+document.createDocumentFragment().tagName);
+		var frag = document.createDocumentFragment();
+		console.log('frag='+frag.nodeName+' '+frag.tagName);
 		document.write('x'); document.writeln('y'); document.open(); document.close();
 		console.log('active='+document.activeElement.tagName+' scroll='+document.scrollingElement.tagName+' cur='+(document.currentScript instanceof HTMLScriptElement));
 		console.log('meta='+document.characterSet+' '+document.compatMode+' '+document.hidden+' '+document.visibilityState+' '+document.readyState+' '+document.nodeType);
@@ -559,7 +560,7 @@ func TestDocumentMisc(t *testing.T) {
 	// correctly reports "BackCompat" here, not "CSS1Compat" (a value this
 	// test previously pinned as correct when compatMode was hardcoded and
 	// never actually read the page's own quirks-mode status).
-	mustHave(t, logs, "ns=RECT", "cmt=8", "frag=#FRAGMENT", "active=BODY scroll=HTML cur=true",
+	mustHave(t, logs, "ns=RECT", "cmt=8", "frag=#document-fragment undefined", "active=BODY scroll=HTML cur=true",
 		"meta=UTF-8 BackCompat false visible complete 9", "cookie=a=1; b=2")
 }
 

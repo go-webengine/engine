@@ -18,6 +18,10 @@ The committed PNGs under `testdata/renders/` back every claim here. Reproduce
 them with the commands at the bottom. The measured-vs-Chrome numbers live in
 [`bench/REPORT.md`](bench/REPORT.md).
 
+## 2026-12-27 — a document fragment is node type 11
+
+- **`DocumentFragment`**: fragments made by `createDocumentFragment`, `cloneNode`, `importNode` or a range, and `template.content`, reported `nodeType` 1 and the name `#FRAGMENT`, so a script testing the type took them for elements. They now report `nodeType` 11 and `nodeName` `#document-fragment`, and their `tagName` and `localName` are undefined. Shadow roots already did. `parentElement`, `offsetParent` and `closest` returned the fragment for a node inside it; they now stop below it.
+
 ## 2026-12-27 — a `<template>` stays out of its own content
 
 - **`template.content`**: a script could insert a `<template>`, or an element holding it, into the template's own content. The tree then had a loop, and reading `outerHTML` ended the whole process. Now the template is not inserted, as an element is not inserted into its own descendant. No error is thrown yet, and a replacing call (`replaceChild`, `replaceWith`, `replaceChildren`) still removes the old nodes.
