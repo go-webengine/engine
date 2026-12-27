@@ -971,12 +971,14 @@ func TestNotUnmodelledDoesNotDropRule(t *testing.T) {
 	// the attribute is present, which the old "no constraint" behaviour could
 	// never have distinguished.
 	root := el("html", "", "")
+	dom.AppendChild(&dom.Node{Type: dom.Document}, root)
 	sel, ok := parseComplex(`:root:not([data-theme])`)
 	if !ok || !sel.Matches(root) {
 		t.Errorf(":root:not([data-theme]) should match the root element; ok=%v", ok)
 	}
 	rootThemed := el("html", "", "")
 	rootThemed.Attr = map[string]string{"data-theme": "dark"}
+	dom.AppendChild(&dom.Node{Type: dom.Document}, rootThemed)
 	if sel.Matches(rootThemed) {
 		t.Error(":root:not([data-theme]) should NOT match once data-theme is present")
 	}

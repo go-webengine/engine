@@ -18,6 +18,11 @@ The committed PNGs under `testdata/renders/` back every claim here. Reproduce
 them with the commands at the bottom. The measured-vs-Chrome numbers live in
 [`bench/REPORT.md`](bench/REPORT.md).
 
+## 2026-12-27 — `:root` needs a document
+
+- **`:root`** matched every element without a parent element, so an element just created by a script, or removed from the page, matched it in `matches()`, `closest()` and `querySelector()`. It now matches only the root element of a document.
+- **`parentNode`** of the root element of a document made by `createHTMLDocument()` or `createDocument()` is now that document. It was `null`.
+
 ## 2026-12-27 — selectors and counters among the top-level nodes of a shadow root
 
 - **Siblings**: the top-level elements of a shadow root were each treated as an only child. `+`, `~`, `:first-child`, `:last-child`, `:only-child`, the `:nth-*` and `*-of-type` pseudo-classes, and `:has(+ …)` / `:has(~ …)` now see their siblings, in style sheets and in `querySelector()`.
