@@ -1,6 +1,12 @@
 package js
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/dop251/goja"
+
+	"github.com/go-webengine/engine/dom"
+)
 
 // selectorCalls runs a selector through each DOM method that takes one, and
 // logs what came back or what was thrown.
@@ -90,4 +96,27 @@ func TestSelectorMethodsUseThis(t *testing.T) {
 		"querySelectorAll=2,0",
 		"others=1,1,1",
 		"no node=true,true,true,true")
+}
+
+// An object made by wrap is found by its own entry, not by going through every
+// wrapped node, and a method called on its own object does not look it up. Both
+// answers are the same either way in a page, so the maps disagree here.
+func TestReceiverLooksUpOnlyWhatItMust(t *testing.T) {
+	vm := goja.New()
+	o, borrowed := vm.NewObject(), vm.NewObject()
+	bound, other := &dom.Node{}, &dom.Node{}
+	b := &binder{
+		vm:    vm,
+		cache: map[*dom.Node]*goja.Object{},
+		nodes: map[*goja.Object]*dom.Node{o: other, borrowed: other},
+	}
+	if b.node(borrowed) != other {
+		t.Error("node: the entry of the object was not used")
+	}
+	if b.receiver(goja.FunctionCall{This: o}, o, bound) != bound {
+		t.Error("receiver: the method's own object was looked up")
+	}
+	if b.receiver(goja.FunctionCall{This: borrowed}, o, bound) != other {
+		t.Error("receiver: the borrowed method ignored this")
+	}
 }
