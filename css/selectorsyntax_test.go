@@ -124,6 +124,17 @@ func TestSelectorNestingIsBounded(t *testing.T) {
 	}
 }
 
+// A colon without a name consumes nothing after itself: what follows is not its
+// argument.
+func TestPseudoStopsWhereItsNameIsMissing(t *testing.T) {
+	for s, want := range map[string]int{"(b)": 0, ":(b)": 1, "": 0, " a": 0} {
+		p := &selectorSyntax{s: s}
+		if element, ok := p.pseudo(listRules{pseudoElements: true}, ""); element != "" || ok || p.i != want {
+			t.Errorf("after a colon, %q gives %q, %v and stops at %d, want nothing and %d", s, element, ok, p.i, want)
+		}
+	}
+}
+
 // FuzzValidSelectorList: the validator ends without a panic on any input, and
 // what it accepts stays valid in a list, in a forgiving list and after white
 // space.

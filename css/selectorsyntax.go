@@ -244,6 +244,10 @@ func (p *selectorSyntax) compound(rules listRules) (pseudoElement, ok bool) {
 	last := "" // the pseudo-element the next simple selector would apply to
 	for {
 		p.comments()
+		if last == "" && p.eat("&") { // the nesting selector
+			some = true
+			continue
+		}
 		switch c := p.at(0); {
 		case c == ':':
 			p.i++
@@ -266,8 +270,6 @@ func (p *selectorSyntax) compound(rules listRules) (pseudoElement, ok bool) {
 			if !p.attribute() {
 				return false, false
 			}
-		case c == '&' && last == "": // the nesting selector
-			p.i++
 		default:
 			return last != "", some
 		}
@@ -341,10 +343,14 @@ func (p *selectorSyntax) attribute() bool {
 
 // pseudo consumes a pseudo-class or a pseudo-element, after its first colon,
 // applied to the pseudo-element on, if any. It returns the name of a
-// pseudo-element, and "" for a pseudo-class.
+// pseudo-element, and "" for a pseudo-class. Without a name it stops where the
+// name is missing.
 func (p *selectorSyntax) pseudo(rules listRules, on string) (element string, ok bool) {
 	double := p.eat(":")
-	name, _ := p.ident() // a missing name is "", which is in no table below
+	name, ok := p.ident()
+	if !ok {
+		return "", false
+	}
 	function := p.eat("(")
 	if !double && !legacyPseudoElements[name] {
 		return "", p.pseudoClass(name, function, rules, on)
