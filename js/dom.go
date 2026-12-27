@@ -534,7 +534,7 @@ func (b *binder) defineElement(o *goja.Object, n *dom.Node) {
 		return b.wrap(b.closest(n, call.Argument(0).String()))
 	})
 	o.Set("matches", func(call goja.FunctionCall) goja.Value {
-		return b.vm.ToValue(matchesSelector(n, call.Argument(0).String()))
+		return b.vm.ToValue(b.matches(n, call.Argument(0).String()))
 	})
 
 	o.Set("addEventListener", func(call goja.FunctionCall) goja.Value {
@@ -1277,7 +1277,7 @@ func (b *binder) coerceNode(v goja.Value) *dom.Node {
 // query runs a selector over n's descendants (never n itself), returning the
 // first match when firstOnly, else all matches in document order.
 func (b *binder) query(scope *dom.Node, selector string, firstOnly bool) []*dom.Node {
-	sels := css.ParseSelectorList(selector)
+	sels := b.selectors(selector)
 	if len(sels) == 0 {
 		return nil
 	}
@@ -1303,7 +1303,7 @@ func (b *binder) query(scope *dom.Node, selector string, firstOnly bool) []*dom.
 
 // closest walks n and its ancestors for the first element matching selector.
 func (b *binder) closest(n *dom.Node, selector string) *dom.Node {
-	sels := css.ParseSelectorList(selector)
+	sels := b.selectors(selector)
 	for cur := n; cur != nil; cur = elementParent(cur) {
 		if cur.Type == dom.Element && matchesAny(sels, cur) {
 			return cur
@@ -1566,8 +1566,19 @@ func matchesAny(sels []css.Selector, n *dom.Node) bool {
 	return false
 }
 
-func matchesSelector(n *dom.Node, selector string) bool {
-	return matchesAny(css.ParseSelectorList(selector), n)
+// matches reports whether n matches selector.
+func (b *binder) matches(n *dom.Node, selector string) bool {
+	return matchesAny(b.selectors(selector), n)
+}
+
+// selectors parses a selector given by a script, and throws a SyntaxError on
+// an invalid one (https://dom.spec.whatwg.org/#scope-match-a-selectors-string).
+// A valid selector the engine does not support yields nothing to match with.
+func (b *binder) selectors(selector string) []css.Selector {
+	if !css.ValidSelectorList(selector) {
+		panic(b.domException("SyntaxError", "'"+selector+"' is not a valid selector"))
+	}
+	return css.ParseSelectorList(selector)
 }
 
 func byID(root *dom.Node, id string) *dom.Node {
