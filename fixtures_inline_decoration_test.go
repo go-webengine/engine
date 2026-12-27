@@ -16,17 +16,18 @@ import "testing"
 // `.pill b` with its own #00cc00 background sits on the second line; `.plain`
 // is an undecorated `<span>` that must paint nothing at all.
 //
-// Vertical geometry (line-height 60px, #wrap padding-top 12px, so line 1 tops
-// at y=12 and line 2 at y=72; the 6px border overflows each line box by 6px
-// above and below, which is CSS — a line is NOT grown by an inline box's
-// vertical border/padding):
+// Vertical geometry (line-height 60px, #wrap padding-top 12px, so line 1 spans
+// y=12..72 and line 2 y=72..132). The box is as tall as the content area of its
+// 16px font, about 20px in the middle of the line, and NOT as the line: CSS 2.1
+// §10.6.1 says its edges have nothing to do with line-height. The 6px border
+// goes around that:
 //
-//	y=  8  fragment 1's top border band      (12 − 6 .. 12)
-//	y= 65  inside fragment 1, clear of glyphs
-//	y= 90  inside fragment 2, clear of glyphs
-//	y=135  fragment 2's bottom border band   (132 .. 72+60+6)
-//
-// Solid colour bands only → font-independent bytes.
+//	y= 16  in line 1, above the box
+//	y= 28  fragment 1's top border band      (26 .. 32)
+//	y= 33  inside fragment 1, above the glyphs
+//	y= 69  in line 1, below the box
+//	y= 93  inside fragment 2, above the glyphs
+//	y=115  fragment 2's bottom border band   (112 .. 118)
 func TestInlineDecorationGolden(t *testing.T) {
 	img := renderFixture(t, "inline_decoration.html", 400, 200)
 
@@ -38,34 +39,37 @@ func TestInlineDecorationGolden(t *testing.T) {
 
 	// --- Fragment 1 (line 1) -------------------------------------------------
 	// Its top border paints across the whole fragment...
-	assertPixel(t, img, 3, 8, redR, redG, redB, "fragment 1 top border (left end)")
-	assertPixel(t, img, 290, 8, redR, redG, redB, "fragment 1 top border (right end)")
+	assertPixel(t, img, 3, 28, redR, redG, redB, "fragment 1 top border (left end)")
+	assertPixel(t, img, 290, 28, redR, redG, redB, "fragment 1 top border (right end)")
 	// ...and the LEFT border paints, because this is the element's FIRST
 	// fragment (box-decoration-break: slice).
-	assertPixel(t, img, 2, 65, redR, redG, redB, "fragment 1 left border")
+	assertPixel(t, img, 2, 33, redR, redG, redB, "fragment 1 left border")
 	// The background fills behind the text, including the 20px left padding.
-	assertPixel(t, img, 10, 65, blueR, blueG, blueB, "fragment 1 background (left padding)")
-	assertPixel(t, img, 290, 65, blueR, blueG, blueB, "fragment 1 background (right end)")
+	assertPixel(t, img, 10, 33, blueR, blueG, blueB, "fragment 1 background (left padding)")
+	assertPixel(t, img, 290, 33, blueR, blueG, blueB, "fragment 1 background (right end)")
+	// The rest of the 60px line stays empty.
+	assertPixel(t, img, 10, 16, 255, 255, 255, "line 1 above the box")
+	assertPixel(t, img, 10, 69, 255, 255, 255, "line 1 below the box")
 	// No RIGHT border here: the element continues onto the next line, so its
 	// right edge belongs to the LAST fragment only. Nothing is painted past
 	// the fragment's own end either.
-	assertPixel(t, img, 299, 65, 255, 255, 255, "no right border on fragment 1 — it continues")
-	assertPixel(t, img, 340, 65, 255, 255, 255, "nothing painted beyond fragment 1")
+	assertPixel(t, img, 299, 33, 255, 255, 255, "no right border on fragment 1 — it continues")
+	assertPixel(t, img, 340, 33, 255, 255, 255, "nothing painted beyond fragment 1")
 
 	// --- Fragment 2 (line 2) -------------------------------------------------
 	// The background is present on the SECOND line too, starting flush at the
 	// line's left edge: no left border and no re-applied left padding, because
 	// this fragment is a continuation, not the element's first.
-	assertPixel(t, img, 2, 90, blueR, blueG, blueB, "fragment 2 background, no left border")
-	assertPixel(t, img, 200, 90, blueR, blueG, blueB, "fragment 2 background")
+	assertPixel(t, img, 2, 93, blueR, blueG, blueB, "fragment 2 background, no left border")
+	assertPixel(t, img, 200, 93, blueR, blueG, blueB, "fragment 2 background")
 	// The nested <b>'s own background paints OVER its ancestor's, not under it.
-	assertPixel(t, img, 150, 90, grnR, grnG, grnB, "nested <b> background over the span's")
+	assertPixel(t, img, 150, 93, grnR, grnG, grnB, "nested <b> background over the span's")
 	// The RIGHT border paints here, because this IS the element's last fragment.
-	assertPixel(t, img, 246, 90, redR, redG, redB, "fragment 2 right border")
-	assertPixel(t, img, 253, 90, 255, 255, 255, "nothing painted past fragment 2")
+	assertPixel(t, img, 246, 93, redR, redG, redB, "fragment 2 right border")
+	assertPixel(t, img, 253, 93, 255, 255, 255, "nothing painted past fragment 2")
 	// Its bottom border runs the fragment's whole width.
-	assertPixel(t, img, 3, 135, redR, redG, redB, "fragment 2 bottom border (left end)")
-	assertPixel(t, img, 246, 135, redR, redG, redB, "fragment 2 bottom border (right end)")
+	assertPixel(t, img, 3, 115, redR, redG, redB, "fragment 2 bottom border (left end)")
+	assertPixel(t, img, 246, 115, redR, redG, redB, "fragment 2 bottom border (right end)")
 
 	// --- An undecorated inline element paints nothing ------------------------
 	// `.plain` is a bare <span> (UA-default <code>/<a> are the same shape: no

@@ -4,8 +4,6 @@
 package layout
 
 import (
-	"math"
-
 	"github.com/go-webengine/engine/css"
 	"github.com/go-webengine/engine/dom"
 )
@@ -45,6 +43,7 @@ func (l *layouter) pushDecor(el *dom.Node, st *css.Style) []inlineDecor {
 	if !ok {
 		return l.decor
 	}
+	d.ascent, d.height = l.m.Metrics(st.FontFamily, st.FontSize, st.FontWeight, st.Italic)
 	chain := make([]inlineDecor, len(l.decor), len(l.decor)+1)
 	copy(chain, l.decor)
 	return append(chain, d)
@@ -112,22 +111,16 @@ func resolveInlineEdges(items []*InlineItem) {
 
 // openFrag is an inline element's fragment being built as a line is positioned:
 // its decor, the x where the fragment's border box starts, whether it is the
-// element's FIRST fragment, and the vertical span of the items seen so far.
+// element's FIRST fragment, and the y where its content area starts.
 type openFrag struct {
-	decor  inlineDecor
-	x0     float64
-	first  bool
-	y0, y1 float64
-}
-
-// grow extends the fragment's vertical span to cover one more item's font box.
-func (f *openFrag) grow(it *InlineItem) {
-	f.y0 = math.Min(f.y0, it.Y)
-	f.y1 = math.Max(f.y1, it.Y+it.LineHeight)
+	decor inlineDecor
+	x0    float64
+	first bool
+	y0    float64
 }
 
 // fragment closes the fragment at x, producing the border box: the vertical
-// padding and border grow it beyond the items' font box (and so, per CSS,
+// padding and border grow it beyond the content area (and so, per CSS,
 // possibly beyond the line box — vertical inline padding overflows rather than
 // growing the line).
 func (f *openFrag) fragment(x float64, last bool) InlineFragment {
@@ -137,7 +130,7 @@ func (f *openFrag) fragment(x float64, last bool) InlineFragment {
 		X:     f.x0,
 		W:     x - f.x0,
 		Y:     f.y0 - f.decor.top,
-		H:     f.y1 - f.y0 + f.decor.top + f.decor.bottom,
+		H:     f.decor.height + f.decor.top + f.decor.bottom,
 		First: f.first,
 		Last:  last,
 	}
@@ -184,16 +177,13 @@ func placeLine(line *LineBox, x, top, baseline float64) {
 		}
 		for len(open) < len(it.decor) {
 			d := it.decor[len(open)]
-			f := openFrag{decor: d, x0: x, first: len(open) >= it.decorFirst, y0: it.Y, y1: it.Y + it.LineHeight}
+			f := openFrag{decor: d, x0: x, first: len(open) >= it.decorFirst, y0: top + baseline - d.ascent}
 			if f.first {
 				x += d.lead
 			}
 			open = append(open, f)
 		}
 		it.X = x
-		for k := range open {
-			open[k].grow(it)
-		}
 		if it.NestedBox != nil {
 			translateBox(it.NestedBox, it.X-it.NestedBox.X, it.Y-it.NestedBox.Y)
 		}

@@ -950,7 +950,7 @@ func markerRect(m *layout.Marker) painter.Rect {
 // Layout supplies the geometry already fragmented per line (see
 // layout.InlineFragment): X..X+W covers this line's run of the element plus its
 // leading edge on the FIRST fragment and its trailing edge on the LAST, and
-// Y..Y+H the items' font box grown by the element's vertical border+padding —
+// Y..Y+H its font's content area grown by its vertical border+padding —
 // which may overflow the line box, exactly as CSS specifies. First/Last are
 // forwarded to paintEdges as the left/right selectors, which is
 // box-decoration-break: slice: an element wrapped across two lines paints one
@@ -1628,8 +1628,9 @@ func groupRows(box *layout.Box, hasFilter bool, canvas, clip image.Rectangle) (y
 // subtreeExtent returns the smallest axis-aligned rectangle (in absolute
 // document pixels) covering everything box's paintBoxContent recursion can
 // draw: the box's own border box plus any outset box-shadow spread, its list
-// marker, its line boxes, and — recursively — every child. A block box's own
-// W/H is not always a safe upper bound on its own (a shrink-wrapped
+// marker, its line boxes, the boxes of its inline elements (which can start
+// above their line and end below it), and — recursively — every child. A block
+// box's own W/H is not always a safe upper bound on its own (a shrink-wrapped
 // float/negative margin can place a descendant outside it — see the comment on
 // clipsContent), so this walks the real subtree rather than trusting box.H.
 func subtreeExtent(box *layout.Box) image.Rectangle {
@@ -1643,6 +1644,9 @@ func subtreeExtent(box *layout.Box) image.Rectangle {
 	}
 	for _, line := range box.Lines {
 		r = r.Union(pixelRect(line.X, line.Y, line.X+line.W, line.Y+line.H))
+		for _, fr := range line.Inlines {
+			r = r.Union(pixelRect(fr.X, fr.Y, fr.X+fr.W, fr.Y+fr.H))
+		}
 	}
 	for _, ch := range box.Children {
 		r = r.Union(subtreeExtent(ch))
@@ -1682,10 +1686,16 @@ func shadowExpandedRect(box *layout.Box) image.Rectangle {
 }
 
 // pixelRect converts a document-space rect to an integer pixel rect, rounding
-// outward so a fractional edge is never clipped.
+// outward so a fractional edge is never clipped. An edge stops at ±pixelLimit:
+// converting a larger float to int gives a value that depends on the platform.
 func pixelRect(x0, y0, x1, y1 float64) image.Rectangle {
-	return image.Rect(int(math.Floor(x0)), int(math.Floor(y0)), int(math.Ceil(x1)), int(math.Ceil(y1)))
+	edge := func(v float64) int { return int(math.Max(-pixelLimit, math.Min(v, pixelLimit))) }
+	return image.Rect(edge(math.Floor(x0)), edge(math.Floor(y0)), edge(math.Ceil(x1)), edge(math.Ceil(y1)))
 }
+
+// pixelLimit is far beyond any canvas. Twice the limit, the width of a
+// rectangle bounded on both sides, still fits in an int of 32 bits.
+const pixelLimit = 1 << 29
 
 // filterMargin returns the pixel margin a filter chain's spatial effects
 // (blur, drop-shadow) can spread beyond the element's own bounds — the same
