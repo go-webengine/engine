@@ -5,7 +5,6 @@ package css
 
 import (
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -733,8 +732,8 @@ func elementParent(n *dom.Node) *dom.Node {
 // parent being the shadow root (DOM §4.2.2), but have no Parent here (see
 // dom.ShadowRoot): the functions below ask for them first.
 func shadowSiblings(n *dom.Node) []*dom.Node {
-	if root := dom.HoldingShadowRoot(n); root != nil {
-		return root.Children
+	if n.Parent == nil && n.ShadowHost != nil && n.ShadowHost.Shadow != nil {
+		return n.ShadowHost.Shadow.Children
 	}
 	return nil
 }
@@ -747,13 +746,16 @@ func prevElementSibling(n *dom.Node) *dom.Node {
 		}
 		siblings = n.Parent.Children
 	}
-	// Finding n compares pointers only: no sibling is read before it is reached.
-	for i := slices.Index(siblings, n) - 1; i >= 0; i-- {
-		if siblings[i].Type == dom.Element {
-			return siblings[i]
+	var prev *dom.Node
+	for _, c := range siblings {
+		if c == n {
+			return prev
+		}
+		if c.Type == dom.Element {
+			prev = c
 		}
 	}
-	return nil
+	return prev
 }
 
 func nextElementSibling(n *dom.Node) *dom.Node {
@@ -764,13 +766,13 @@ func nextElementSibling(n *dom.Node) *dom.Node {
 		}
 		siblings = n.Parent.Children
 	}
-	i := 0
-	for i < len(siblings) && siblings[i] != n {
-		i++
-	}
-	for i++; i < len(siblings); i++ {
-		if siblings[i].Type == dom.Element {
-			return siblings[i]
+	found := false
+	for _, c := range siblings {
+		if found && c.Type == dom.Element {
+			return c
+		}
+		if c == n {
+			found = true
 		}
 	}
 	return nil

@@ -133,15 +133,20 @@ func TestCounterOfAHostReachesItsShadowRoot(t *testing.T) {
 	}
 }
 
-// An element in no tree is alone: it is the first and the last child.
+// An element in no tree is alone: it is the first and the last child. So is one
+// whose host has lost its shadow root since.
 func TestSiblingSelectorsOnADetachedElement(t *testing.T) {
-	n := &dom.Node{Type: dom.Element, Tag: "b"}
-	for selector, want := range map[string]bool{
-		":first-child": true, ":last-child": true, ":first-of-type": true, ":last-of-type": true,
-		":nth-child(2)": false, ":nth-last-child(2)": false, "b + b": false, ":has(+ b)": false,
+	for name, n := range map[string]*dom.Node{
+		"a detached element":                {Type: dom.Element, Tag: "b"},
+		"an element of a host with no root": {Type: dom.Element, Tag: "b", ShadowHost: &dom.Node{Type: dom.Element, Tag: "my-elem"}},
 	} {
-		if got := ParseSelectorList(selector)[0].Matches(n); got != want {
-			t.Errorf("%s matches a detached element: %v, want %v", selector, got, want)
+		for selector, want := range map[string]bool{
+			":first-child": true, ":last-child": true, ":first-of-type": true, ":last-of-type": true,
+			":nth-child(2)": false, ":nth-last-child(2)": false, "b + b": false, ":has(+ b)": false,
+		} {
+			if got := ParseSelectorList(selector)[0].Matches(n); got != want {
+				t.Errorf("%s matches %s: %v, want %v", selector, name, got, want)
+			}
 		}
 	}
 }
