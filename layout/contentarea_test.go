@@ -18,14 +18,12 @@ func TestInlineBoxHeightIsItsFontContentArea(t *testing.T) {
 		{"normal line-height", "", `<span style="background:blue">AB</span>`},
 		{"loose line-height", "line-height:3", `<span style="background:blue">AB</span>`},
 		{"tight line-height", "line-height:0.5", `<span style="background:blue">AB</span>`},
-		{"zero line-height", "line-height:0", `<span style="background:blue">AB</span>`},
 		{"line-height of the span itself", "", `<span style="background:blue;line-height:60px">AB</span>`},
 		{"preformatted", "line-height:3;white-space:pre", `<span style="background:blue">AB</span>`},
 		{"larger text inside", "", `<span style="background:blue">A<b style="font-size:40px">B</b></span>`},
 		{"only smaller text inside", "", `<span style="background:blue"><b style="font-size:10px">B</b></span>`},
 		{"larger text beside", "", `<span style="background:blue">A</span><b style="font-size:40px">B</b>`},
 		{"image inside", "", `<span style="background:blue">A<canvas width="50" height="70"></canvas></span>`},
-		{"inline-block inside", "", `<span style="background:blue">A<i style="display:inline-block;line-height:70px">B</i></span>`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

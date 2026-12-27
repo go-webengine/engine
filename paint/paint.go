@@ -1628,8 +1628,9 @@ func groupRows(box *layout.Box, hasFilter bool, canvas, clip image.Rectangle) (y
 // subtreeExtent returns the smallest axis-aligned rectangle (in absolute
 // document pixels) covering everything box's paintBoxContent recursion can
 // draw: the box's own border box plus any outset box-shadow spread, its list
-// marker, its line boxes, and — recursively — every child. A block box's own
-// W/H is not always a safe upper bound on its own (a shrink-wrapped
+// marker, its line boxes, the boxes of its inline elements (which can start
+// above their line and end below it), and — recursively — every child. A block
+// box's own W/H is not always a safe upper bound on its own (a shrink-wrapped
 // float/negative margin can place a descendant outside it — see the comment on
 // clipsContent), so this walks the real subtree rather than trusting box.H.
 func subtreeExtent(box *layout.Box) image.Rectangle {
@@ -1643,6 +1644,9 @@ func subtreeExtent(box *layout.Box) image.Rectangle {
 	}
 	for _, line := range box.Lines {
 		r = r.Union(pixelRect(line.X, line.Y, line.X+line.W, line.Y+line.H))
+		for _, fr := range line.Inlines {
+			r = r.Union(pixelRect(fr.X, fr.Y, fr.X+fr.W, fr.Y+fr.H))
+		}
 	}
 	for _, ch := range box.Children {
 		r = r.Union(subtreeExtent(ch))

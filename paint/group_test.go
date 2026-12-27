@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/go-webengine/engine/css"
+	"github.com/go-webengine/engine/dom"
 	"github.com/go-webengine/engine/layout"
 )
 
@@ -51,6 +52,72 @@ func TestSubtreeExtentLines(t *testing.T) {
 	want := image.Rect(0, 0, 100, 25)
 	if got != want {
 		t.Errorf("subtreeExtent = %v, want %v", got, want)
+	}
+}
+
+// TestSubtreeExtentInlineBoxes covers an inline element's box that starts above
+// its line and ends below it: a line-height smaller than the font, or vertical
+// padding, which never makes the line taller.
+func TestSubtreeExtentInlineBoxes(t *testing.T) {
+	box := &layout.Box{X: 0, Y: 20, W: 100, H: 10, Lines: []*layout.LineBox{{
+		X: 0, Y: 20, W: 100, H: 10,
+		Inlines: []layout.InlineFragment{{X: -3, Y: 12, W: 40, H: 26}, {X: 50, Y: 15, W: 60, H: 10}},
+	}}}
+	got := subtreeExtent(box)
+	want := image.Rect(-3, 12, 110, 38)
+	if got != want {
+		t.Errorf("subtreeExtent = %v, want %v", got, want)
+	}
+}
+
+// TestGroupKeepsInlineBoxOutsideItsLine compares a page with the same page where
+// the paragraph is drawn as a group that changes nothing visible. The group must
+// not cut the parts of an inline element's box that lie outside the line. The
+// element holds an empty canvas: only the box is drawn, and it is a whole number
+// of pixels wide, so a group, which is a bitmap, has the same side edges.
+func TestGroupKeepsInlineBoxOutsideItsLine(t *testing.T) {
+	const w, h = 100, 90
+	page := func(group, inline string) *layout.Box {
+		root, err := dom.Parse(`<html><body style="margin:0;font-size:20px"><div style="margin:40px 20px;` +
+			group + `"><span style="background:#06f;` + inline + `"><canvas width="30" height="4"></canvas></span></div></body></html>`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		box, _ := layout.LayoutDocument(root, css.Cascade(root), w, NewFonts(), nil)
+		return box
+	}
+	same := func(a, b *image.RGBA) bool {
+		for i := range a.Pix {
+			if d := int(a.Pix[i]) - int(b.Pix[i]); d < -4 || d > 4 {
+				return false
+			}
+		}
+		return true
+	}
+	for _, group := range []string{"opacity:.99", "filter:brightness(1)"} {
+		for _, inline := range []string{"line-height:10px", "padding:8px 0", "border:solid #c00;border-width:9px 0"} {
+			t.Run(group+"/"+inline, func(t *testing.T) {
+				// The line-height of the parent sets the least height of the line.
+				plain, grouped := page("line-height:10px", inline), page("line-height:10px;"+group, inline)
+
+				got, want := white(w, h), white(w, h)
+				PaintFull(got, grouped, NewFonts(), nil, nil)
+				PaintFull(want, plain, NewFonts(), nil, nil)
+				if same(want, white(w, h)) {
+					t.Fatal("the reference page is blank")
+				}
+				if !same(got, want) {
+					t.Error("raster: the group changed the picture")
+				}
+
+				vgot, vwant := newRefCanvas(w, h), newRefCanvas(w, h)
+				PaintVector(vgot, grouped, NewFonts(), nil, nil, image.Rect(0, 0, w, h))
+				PaintVector(vwant, plain, NewFonts(), nil, nil, image.Rect(0, 0, w, h))
+				if !same(vgot.img, vwant.img) {
+					t.Error("vector: the group changed the picture")
+				}
+			})
+		}
 	}
 }
 
