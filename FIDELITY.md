@@ -20,7 +20,7 @@ them with the commands at the bottom. The measured-vs-Chrome numbers live in
 
 ## 2026-12-27 — a document fragment is node type 11
 
-- **`DocumentFragment`**: fragments made by `createDocumentFragment`, `cloneNode`, `importNode` or a range, and `template.content`, reported `nodeType` 1 and the name `#FRAGMENT`, so a script testing the type took them for elements. They now report `nodeType` 11 and `nodeName` `#document-fragment`, with no `tagName` or `localName`. Shadow roots already did.
+- **`DocumentFragment`**: fragments made by `createDocumentFragment`, `cloneNode`, `importNode` or a range, and `template.content`, reported `nodeType` 1 and the name `#FRAGMENT`, so a script testing the type took them for elements. They now report `nodeType` 11 and `nodeName` `#document-fragment`, and their `tagName` and `localName` are undefined. Shadow roots already did. `parentElement`, `offsetParent` and `closest` returned the fragment for a node inside it; they now stop below it.
 
 ## 2026-12-27 — a `<template>` stays out of its own content
 

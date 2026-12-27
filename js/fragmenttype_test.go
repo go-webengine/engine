@@ -27,6 +27,29 @@ func TestFragmentNodeType(t *testing.T) {
 	}
 }
 
+// A fragment is a parent node but not a parent element: what looks for an
+// element above a node stops below it.
+func TestFragmentIsNoParentElement(t *testing.T) {
+	_, logs, _ := runJS(t, `<html><body><template id="t"><ul><li><a>x</a></li></ul></template><script>
+		var f = document.createDocumentFragment(), e = document.createElement('p');
+		var x = document.createTextNode('x'), c = document.createComment('c');
+		f.appendChild(e); f.appendChild(x); f.appendChild(c);
+		console.log('parent='+(e.parentNode === f)+' '+(x.parentNode === f)+' '+(c.parentNode === f));
+		console.log('element='+e.parentElement+' '+x.parentElement+' '+c.parentElement);
+		console.log('offset='+e.offsetParent);
+		console.log('closest='+e.closest(':not(p)')+' '+e.closest('*').tagName);
+		var path = [], n = document.getElementById('t').content.cloneNode(true).querySelector('a');
+		while (n) { path.unshift(n.tagName.toLowerCase()); n = n.parentElement; }
+		console.log('path='+path.join('>'));
+	</script></body></html>`)
+	mustHave(t, logs,
+		"parent=true true true",
+		"element=null null null",
+		"offset=null",
+		"closest=null P",
+		"path=ul>li>a")
+}
+
 // An element keeps its own type and names, in and out of a fragment.
 func TestElementNodeTypeInFragment(t *testing.T) {
 	_, logs, _ := runJS(t, page(`

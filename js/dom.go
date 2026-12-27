@@ -1660,9 +1660,11 @@ func elementChildren(n *dom.Node) []*dom.Node {
 	return out
 }
 
+// elementParent returns the nearest element above n, or nil. A fragment is held
+// as a dom.Element node but is not an element, so it is never returned.
 func elementParent(n *dom.Node) *dom.Node {
 	p := n.Parent
-	for p != nil && p.Type != dom.Element {
+	for p != nil && (p.Type != dom.Element || p.Tag == shadowTag) {
 		p = p.Parent
 	}
 	return p
