@@ -18,6 +18,10 @@ The committed PNGs under `testdata/renders/` back every claim here. Reproduce
 them with the commands at the bottom. The measured-vs-Chrome numbers live in
 [`bench/REPORT.md`](bench/REPORT.md).
 
+## 2026-12-27 — a document fragment is node type 11
+
+- **`DocumentFragment`**: fragments made by `createDocumentFragment`, `cloneNode`, `importNode` or a range, and `template.content`, reported `nodeType` 1 and the name `#FRAGMENT`, so a script testing the type took them for elements. They now report `nodeType` 11 and `nodeName` `#document-fragment`, with no `tagName` or `localName`. Shadow roots already did.
+
 ## 2026-12-27 — a document is a node with children
 
 - **`document`**: `appendChild()`, `insertBefore()`, `removeChild()`, `replaceChild()`, `append()`, `prepend()`, `replaceChildren()` and `cloneNode()` were missing, as were `childNodes`, `children`, `firstChild` and the other members that read its children. They now work, and a `MutationObserver` on the document sees the changes. An insertion the DOM standard forbids (text, a second element, a document) throws and changes nothing.
