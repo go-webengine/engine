@@ -164,11 +164,19 @@ func joinTree(n, host *Node) {
 // ancestor". Inserting such a node into n would close a loop, which the standard
 // forbids and which every walk of the tree relies on never happening. A node
 // that holds nothing is nobody else's ancestor, so inserting a leaf costs no
-// walk however deep n is.
+// walk however deep n is. A template always holds its content.
 func HasAncestor(n, ancestor *Node) bool {
-	if ancestor == nil || len(ancestor.Children) == 0 && ancestor.Shadow == nil && ancestor.Content == nil {
+	if ancestor != nil && ancestor.Content != nil {
+		return climbsTo(n, ancestor)
+	}
+	if ancestor == nil || len(ancestor.Children) == 0 && ancestor.Shadow == nil {
 		return n != nil && n == ancestor
 	}
+	return climbsTo(n, ancestor)
+}
+
+// climbsTo is HasAncestor's walk up from n.
+func climbsTo(n, ancestor *Node) bool {
 	for n != nil && n != ancestor {
 		switch {
 		case n.Parent != nil:
