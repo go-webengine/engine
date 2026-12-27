@@ -3,15 +3,17 @@
 
 package dom
 
+import "slices"
+
 // ShadowRoot is a shadow tree attached to a host element: a separate node
 // list, distinct from the host's own (light-DOM) Children, that cascade and
 // layout render in the host's place. It is built either declaratively (a
 // <template shadowrootmode="open"|"closed"> consumed at parse time — see
 // attachDeclarativeShadowRoots) or imperatively (JS calling attachShadow(),
-// then appendChild() on the result — see js/customelements.go, round 183).
-// "open" and "closed" are treated identically for rendering (the distinction
-// only affects JS .shadowRoot introspection, out of scope here), so the mode
-// itself is not recorded.
+// then the ShadowRoot members of js/shadowroot.go, which end in the methods
+// below). "open" and "closed" are treated identically for rendering (the
+// distinction only affects JS .shadowRoot introspection), so the mode itself
+// is not recorded.
 type ShadowRoot struct {
 	// Host is the element this shadow root is attached to.
 	Host *Node
@@ -42,19 +44,91 @@ type ShadowRoot struct {
 // the actual cloned content buried one level too deep for cascade/layout's
 // renderedChildren to ever reach.
 func (sr *ShadowRoot) AppendChild(child *Node) {
+	sr.InsertBefore(child, nil)
+}
+
+// InsertBefore inserts child immediately before ref among sr's own top-level
+// children, detaching it from wherever it currently lives first. If ref is nil
+// or not one of those children, child is appended. A DocumentFragment is
+// unwrapped (see AppendChild), and a child that is sr's host or contains it is
+// refused (see HasAncestor).
+func (sr *ShadowRoot) InsertBefore(child, ref *Node) {
 	if child == nil {
 		return
 	}
 	if isFragment(child) {
 		for _, gc := range append([]*Node{}, child.Children...) {
-			sr.AppendChild(gc)
+			sr.InsertBefore(gc, ref)
 		}
 		return
 	}
-	RemoveChild(child.Parent, child)
-	child.Parent = nil
-	sr.Children = append(sr.Children, child)
-	markShadowHost(child, sr.Host)
+	if HasAncestor(sr.Host, child) {
+		return
+	}
+	at := slices.Index(sr.Children, ref)
+	if ref == child && at >= 0 {
+		return
+	}
+	detach(child)
+	joinTree(child, sr.Host)
+	// Detaching may have moved ref. The list is rebuilt rather than shifted in
+	// place, so a caller ranging over the previous one is not disturbed.
+	at = slices.Index(sr.Children, ref)
+	if at < 0 {
+		at = len(sr.Children)
+	}
+	sr.Children = slices.Concat(sr.Children[:at], []*Node{child}, sr.Children[at:])
+}
+
+// RemoveChild removes child from sr's own top-level children. It is a no-op if
+// child is not one of them.
+func (sr *ShadowRoot) RemoveChild(child *Node) {
+	if i := slices.Index(sr.Children, child); i >= 0 {
+		sr.Children = slices.Concat(sr.Children[:i], sr.Children[i+1:])
+		joinTree(child, nil)
+	}
+}
+
+// SetTextContent replaces sr's children with a single text node, or with none
+// for an empty text (the DOM textContent setter).
+func (sr *ShadowRoot) SetTextContent(text string) {
+	sr.clear()
+	if text != "" {
+		sr.AppendChild(NewText(text))
+	}
+}
+
+// SetInnerHTML parses htmlSrc as an HTML fragment and replaces sr's children
+// with the result (the ShadowRoot innerHTML setter). On a parse error the
+// children are left unchanged and the error is returned.
+func (sr *ShadowRoot) SetInnerHTML(htmlSrc string) error {
+	nodes, err := ParseFragment(htmlSrc)
+	if err != nil {
+		return err
+	}
+	sr.clear()
+	for _, c := range nodes {
+		sr.AppendChild(c)
+	}
+	return nil
+}
+
+// clear drops all of sr's children.
+func (sr *ShadowRoot) clear() {
+	for _, c := range sr.Children {
+		joinTree(c, nil)
+	}
+	sr.Children = nil
+}
+
+// HoldingShadowRoot returns the shadow root that has n among its top-level
+// children, or nil. Such a node has no Parent (see ShadowRoot.Children), so
+// this is how it finds what it is attached to.
+func HoldingShadowRoot(n *Node) *ShadowRoot {
+	if n == nil || n.Parent != nil || n.ShadowHost == nil {
+		return nil
+	}
+	return n.ShadowHost.Shadow
 }
 
 // firstElementChild returns n's first Element-type child, or nil. Unlike

@@ -18,6 +18,13 @@ The committed PNGs under `testdata/renders/` back every claim here. Reproduce
 them with the commands at the bottom. The measured-vs-Chrome numbers live in
 [`bench/REPORT.md`](bench/REPORT.md).
 
+## 2026-12-27 — shadow trees built by scripts are laid out; `ShadowRoot` has a script API
+
+- **Layout**: a page whose script built a shadow tree kept the layout it had before the script ran, unless the script also changed the light DOM. The page is now laid out again when a shadow tree changes.
+- **Script API**: the object returned by `attachShadow()` had only `host`, `mode` and `appendChild`. It now also has `innerHTML`, `textContent`, `append`, `prepend`, `insertBefore`, `removeChild`, `replaceChild`, `replaceChildren`, `querySelector`, `querySelectorAll`, `getElementById`, `contains`, `getRootNode`, the child node accessors, and event listeners. `getRootNode()` on a node of a shadow tree returns its `ShadowRoot`.
+- **Events**: an event dispatched inside a shadow tree goes through the shadow root. It leaves the tree only if it is `composed`, and listeners outside then see the host as its target.
+- **Limits**: no `adoptedStyleSheets`; `composedPath()` is empty; slots are not part of an event's path; a `<link rel="stylesheet">` inside a shadow tree is not fetched; a `MutationObserver` with `subtree` does not look into shadow trees.
+
 ## 2026-12-27 — text placed directly in a grid or in columns is drawn
 
 - **Grid**: text written directly in a `display: grid` container, outside any element, was missing from the render. Each run of such text is now an anonymous grid item (CSS Grid 1 §6): it takes a cell of its own. A run of white space alone is not an item.

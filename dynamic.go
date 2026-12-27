@@ -9,7 +9,7 @@ import (
 	"image"
 	"io"
 	"math"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -111,8 +111,12 @@ func (m *layoutMetrics) Refresh() {
 // serialising it, so the check before every geometry read stays cheap. Each
 // node's child count is folded in, so moving a node to another parent
 // changes it even when the markup reads the same.
+//
+// It stops 512 levels down, where layout stops too: what is deeper is not
+// drawn.
 func treeSignature(root *dom.Node) uint64 {
 	h := fnv.New64a()
+	var keys []string // of one node at a time, so one buffer does for all
 	var buf [8]byte
 	num := func(v uint64) {
 		for i := range buf {
@@ -134,11 +138,11 @@ func treeSignature(root *dom.Node) uint64 {
 		str(n.Text)
 		num(uint64(len(n.Attr)))
 		if len(n.Attr) > 0 {
-			keys := make([]string, 0, len(n.Attr))
+			keys = keys[:0]
 			for k := range n.Attr {
 				keys = append(keys, k)
 			}
-			sort.Strings(keys) // map order is random; the hash must not be
+			slices.Sort(keys) // map order is random; the hash must not be
 			for _, k := range keys {
 				str(k)
 				str(n.Attr[k])
@@ -148,9 +152,14 @@ func treeSignature(root *dom.Node) uint64 {
 		for _, c := range n.Children {
 			walk(c, depth+1)
 		}
-		if n.Shadow != nil {
-			// Even an empty shadow root replaces the host's own children
-			// (CSS Shadow §4.1), so its presence is part of the digest.
+		// Even an empty shadow root replaces the host's own children (CSS
+		// Shadow §4.1), so its presence is part of the digest; so is its
+		// absence, or a root would read the same on a node and on that node's
+		// last child.
+		if n.Shadow == nil {
+			num(0)
+		} else {
+			num(1)
 			num(uint64(len(n.Shadow.Children)))
 			for _, c := range n.Shadow.Children {
 				walk(c, depth+1)

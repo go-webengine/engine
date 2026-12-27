@@ -366,6 +366,9 @@ type binder struct {
 	// read twice, or compared against attachShadow()'s own return value, must
 	// be the same object).
 	shadowCache map[*dom.ShadowRoot]*goja.Object
+	// shadowNodes holds the node each ShadowRoot's listeners and observers are
+	// registered on (see shadowNode).
+	shadowNodes map[*dom.ShadowRoot]*dom.Node
 
 	// wasmRuntime is created lazily (see wasmRT) on the first WebAssembly
 	// call a page actually makes, so a page that never touches WebAssembly

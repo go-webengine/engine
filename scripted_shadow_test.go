@@ -13,8 +13,8 @@ import (
 // TestShadowTreeBuiltByScriptIsLaidOut: a shadow root a script attaches takes
 // the place of its host's own children (CSS Shadow §4.1, the flat tree), so
 // attaching one, even empty, and filling one both call for a new layout. None
-// of the three scripts below touches the light DOM, whose markup reads the
-// same before and after.
+// of the scripts below touches the light DOM, whose markup reads the same
+// before and after.
 //
 // Each page ends with a box tall enough to stay visible, because a pass that
 // leaves nothing to see is dropped (renderedEmpty); and the element looked for
@@ -47,6 +47,32 @@ func TestShadowTreeBuiltByScriptIsLaidOut(t *testing.T) {
 			document.getElementById("host").shadowRoot.appendChild(more);
 			</script>`,
 			"more",
+		},
+		{
+			"slot written as markup shows the host's own children",
+			`<div id="host"><div id="light" style="width:100px;height:40px"></div></div>` + after +
+				`<script>document.getElementById("host").attachShadow({mode: "open"}).innerHTML = "<slot></slot>";</script>`,
+			"light",
+		},
+		{
+			"slot appended by a custom element's constructor",
+			`<x-box id="host" style="display:block"><div id="light" style="width:100px;height:40px"></div></x-box>` + after + `<script>
+			customElements.define("x-box", class extends HTMLElement {
+				constructor() {
+					super();
+					this.attachShadow({mode: "open"}).append(document.createElement("slot"));
+				}
+			});
+			</script>`,
+			"light",
+		},
+		{
+			"markup replaced later",
+			`<div id="host"><template shadowrootmode="open"><div></div></template></div>` + after + `<script>
+			document.getElementById("host").shadowRoot.innerHTML =
+				'<div id="written" style="width:100px;height:40px"></div>';
+			</script>`,
+			"written",
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {

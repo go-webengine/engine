@@ -196,6 +196,17 @@ func TestDomSignatureAndLinkKey(t *testing.T) {
 		seen[sig] = step.name
 	}
 
+	// The same shadow root says something else on an element than on the last
+	// of its children.
+	nested, _ := dom.Parse(`<html><body><p id="outer"><b id="last"></b></p></body></html>`)
+	outer, last := findByID(nested, "outer"), findByID(nested, "last")
+	outer.Shadow = &dom.ShadowRoot{Children: []*dom.Node{inner}}
+	onOuter := domSignature(nested)
+	outer.Shadow, last.Shadow = nil, outer.Shadow
+	if domSignature(nested) == onOuter {
+		t.Error("a shadow root moved to the last child: same signature")
+	}
+
 	link, _ := dom.Parse(`<html><head><link rel="stylesheet" href="/a.css"><link rel="stylesheet" href="/b.css"></head><body></body></html>`)
 	none, _ := dom.Parse(`<html><head></head><body></body></html>`)
 	if linkKey(link) == linkKey(none) {

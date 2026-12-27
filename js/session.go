@@ -141,7 +141,8 @@ func (s *Session) SetMetrics(m Metrics) { s.b.metrics = m }
 // default to false; a caller sets them per the real event's own defaults
 // (e.g. click/keydown/keyup/input/change/submit all bubble in a real
 // browser — Dispatch does not assume this for you, since it also serves
-// dispatchEvent-style callers that want an exact, spec-shaped event).
+// dispatchEvent-style callers that want an exact, spec-shaped event). Whether
+// the event leaves a shadow tree follows from its type (composedEvent).
 type EventInit struct {
 	Bubbles    bool
 	Cancelable bool
@@ -168,6 +169,7 @@ func (s *Session) Dispatch(n *dom.Node, typ string, init EventInit) (defaultPrev
 			ev := s.b.newEvent(typ)
 			ev.Set("bubbles", init.Bubbles)
 			ev.Set("cancelable", init.Cancelable)
+			ev.Set("composed", composedEvent(typ))
 			if init.Key != "" {
 				ev.Set("key", init.Key)
 			}
