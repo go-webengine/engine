@@ -560,7 +560,7 @@ func TestDocumentMisc(t *testing.T) {
 	// correctly reports "BackCompat" here, not "CSS1Compat" (a value this
 	// test previously pinned as correct when compatMode was hardcoded and
 	// never actually read the page's own quirks-mode status).
-	mustHave(t, logs, "ns=RECT", "cmt=8", "frag=#document-fragment undefined","active=BODY scroll=HTML cur=true",
+	mustHave(t, logs, "ns=RECT", "cmt=8", "frag=#document-fragment undefined", "active=BODY scroll=HTML cur=true",
 		"meta=UTF-8 BackCompat false visible complete 9", "cookie=a=1; b=2")
 }
 
