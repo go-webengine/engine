@@ -106,6 +106,8 @@ func TestShadowRootScriptAPI(t *testing.T) {
 			a.insertAdjacentHTML('beforebegin', '<b id=b></b><i id=i></i>'); a.insertAdjacentHTML('afterend', '<u id=u></u><s id=s></s>');
 			a.insertAdjacentElement('beforebegin', el('p', 'p')); a.insertAdjacentElement('afterend', el('q', 'q'));
 			out(ids(S.children))`, "b,i,p,a,q,u,s"},
+		{"adjacent to a top, nowhere", `var a = el('a', 'a'); S.append(a);
+			out(a.insertAdjacentElement('nowhere', el('b', 'b')) === null, ids(S.children))`, "true a"},
 
 		{"contains", `S.innerHTML = '<p><b id=b></b></p>'; var b = S.getElementById('b');
 			out(S.contains(b), S.contains(S.firstChild), S.contains(H), S.contains(el('i')), S.contains(null))`,
