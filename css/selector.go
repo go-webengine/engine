@@ -361,9 +361,10 @@ func (c compound) matchesBase(n *dom.Node) bool {
 	if c.Root && elementParent(n) != nil {
 		return false
 	}
-	// The root of a document has the document for parent. An element without any
-	// parent is detached, or at the top of a shadow tree.
-	if c.Root && n.Parent == nil {
+	// The top-level elements of a shadow root and detached elements have no
+	// element parent either, but the root of a document is never in a shadow
+	// tree, and has the document for parent.
+	if c.Root && (n.ShadowHost != nil || n.Parent == nil) {
 		return false
 	}
 	if c.Tag != "" && c.Tag != n.Tag {
