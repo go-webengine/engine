@@ -229,6 +229,36 @@ func TestGroupRowsFilterExpandsRows(t *testing.T) {
 	}
 }
 
+// TestGroupRowsHugeInlineBox covers inline boxes whose padding or border is
+// larger than an int can hold: the rows still reach the canvas edge, and the
+// filter margin added to them does not wrap around.
+func TestGroupRowsHugeInlineBox(t *testing.T) {
+	canvas := image.Rect(0, 0, 200, 1000)
+	for _, tc := range []struct {
+		name         string
+		y, h         float64
+		wantY0, want int
+	}{
+		{"above", -1e30, 1e30, 0, 121},
+		{"below", 100, 1e30, 99, 1000},
+		{"both", -1e30, 2e30, 0, 1000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			box := &layout.Box{X: 10, Y: 100, W: 20, H: 20, Style: &css.Style{
+				Filters: []css.Filter{{Kind: css.FilterDropShadow}}, // margin = 1
+			}}
+			box.Lines = []*layout.LineBox{{
+				X: 10, Y: 100, W: 20, H: 20,
+				Inlines: []layout.InlineFragment{{X: 10, Y: tc.y, W: 20, H: tc.h}},
+			}}
+			y0, y1 := groupRows(box, true, canvas, canvas)
+			if y0 != tc.wantY0 || y1 != tc.want {
+				t.Errorf("groupRows = [%d,%d), want [%d,%d)", y0, y1, tc.wantY0, tc.want)
+			}
+		})
+	}
+}
+
 // TestGroupRowsOutsideCanvas covers a box entirely below the canvas (e.g. an
 // abandoned off-screen node): the row range collapses to empty rather than
 // going negative-width.

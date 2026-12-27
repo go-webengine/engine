@@ -1686,10 +1686,16 @@ func shadowExpandedRect(box *layout.Box) image.Rectangle {
 }
 
 // pixelRect converts a document-space rect to an integer pixel rect, rounding
-// outward so a fractional edge is never clipped.
+// outward so a fractional edge is never clipped. An edge stops at ±pixelLimit:
+// converting a larger float to int gives a value that depends on the platform.
 func pixelRect(x0, y0, x1, y1 float64) image.Rectangle {
-	return image.Rect(int(math.Floor(x0)), int(math.Floor(y0)), int(math.Ceil(x1)), int(math.Ceil(y1)))
+	edge := func(v float64) int { return int(math.Max(-pixelLimit, math.Min(v, pixelLimit))) }
+	return image.Rect(edge(math.Floor(x0)), edge(math.Floor(y0)), edge(math.Ceil(x1)), edge(math.Ceil(y1)))
 }
+
+// pixelLimit is far beyond any canvas, and leaves room to add a margin to a
+// pixel coordinate even where int has 32 bits.
+const pixelLimit = 1 << 30
 
 // filterMargin returns the pixel margin a filter chain's spatial effects
 // (blur, drop-shadow) can spread beyond the element's own bounds — the same
