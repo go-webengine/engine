@@ -957,7 +957,7 @@ const (
 // compound the related element(s) must match.
 type hasRelative struct {
 	kind hasKind
-	sel  compound
+	sel  *compound
 }
 
 // matches reports whether any element in n's relationship (per kind) matches
@@ -981,7 +981,7 @@ func (h hasRelative) matches(n *dom.Node) bool {
 			}
 		}
 	default: // hasDescendant
-		return hasMatchingDescendant(n, &h.sel)
+		return hasMatchingDescendant(n, h.sel)
 	}
 	return false
 }
@@ -1027,7 +1027,7 @@ func parseHasSelectorList(arg string, depth int) []hasRelative {
 		if !ok || sel.Dynamic {
 			continue
 		}
-		out = append(out, hasRelative{kind: kind, sel: sel})
+		out = append(out, hasRelative{kind: kind, sel: &sel})
 	}
 	return out
 }

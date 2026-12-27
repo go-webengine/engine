@@ -58,7 +58,7 @@ func bindScope(cs []compound, scope *dom.Node) []compound {
 		c.HostSelector = bindScope(c.HostSelector, scope)
 		c.Has = slices.Clone(c.Has)
 		for j := range c.Has {
-			c.Has[j].sel = bindScope([]compound{c.Has[j].sel}, scope)[0]
+			c.Has[j].sel = &bindScope([]compound{*c.Has[j].sel}, scope)[0]
 		}
 	}
 	return cs
