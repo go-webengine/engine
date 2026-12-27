@@ -440,16 +440,14 @@ func TestRealTimeTimersHonorSafetyNetDelay(t *testing.T) {
 // matters: doing it synchronously would deadlock against main's later
 // Atomics.notify call).
 //
-// The worker tells main it is ABOUT to wait (postMessage('waiting')) in the
-// exact same synchronous callback as the Atomics.wait call right after it,
-// with no yield point in between — so by the time main's own handler for
-// that message runs and calls Atomics.notify, the worker is GUARANTEED to
-// already be blocked (this engine's own timer queue has no real wall-clock
-// pacing WITHIN one drain burst — see drainTimers' own doc comment — so a
-// plain setTimeout-based delay cannot be used to approximate "the worker
-// should be waiting by now" reliably; this handshake needs no such timing
-// assumption at all). Confirms the woken wait observes the NEW value through
-// the SAME underlying memory (not a copy).
+// The worker tells main it is ABOUT to wait (postMessage('waiting')), but its
+// goroutine can be descheduled between that call and Atomics.wait, so the
+// message does not prove that it is blocked. Main therefore leaves the
+// awaited slot 0 unchanged, puts the value in slot 1, and repeats
+// Atomics.notify until it reports a woken waiter: "ok" can then only come
+// from a real wake-up. If no waiter is ever woken, JSTimeout ends the loop.
+// Reading slot 1 confirms that the worker sees the value through the SAME
+// underlying memory (not a copy).
 func TestAtomicsWaitWokenByNotifyAcrossWorkers(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`
@@ -459,7 +457,7 @@ func TestAtomicsWaitWokenByNotifyAcrossWorkers(t *testing.T) {
 				setTimeout(function() {
 					postMessage('waiting');
 					var r = Atomics.wait(view, 0, 0, 5000);
-					postMessage(r + ':' + Atomics.load(view, 0));
+					postMessage(r + ':' + Atomics.load(view, 1));
 				}, 0);
 			};
 		`))
@@ -467,16 +465,15 @@ func TestAtomicsWaitWokenByNotifyAcrossWorkers(t *testing.T) {
 	defer srv.Close()
 
 	src := `<html><head><title>t</title></head><body><script>
-		var sab = new SharedArrayBuffer(4);
+		var sab = new SharedArrayBuffer(8);
 		var view = new Int32Array(sab);
-		Atomics.store(view, 0, 0);
 		var w = new Worker('` + srv.URL + `/worker.js');
 		var notified = false;
 		w.onmessage = function(e) {
 			if (e.data === 'waiting' && !notified) {
 				notified = true;
-				Atomics.store(view, 0, 42);
-				Atomics.notify(view, 0);
+				Atomics.store(view, 1, 42);
+				while (Atomics.notify(view, 0) === 0) {}
 				return;
 			}
 			document.body.setAttribute('data-reply', String(e.data));
