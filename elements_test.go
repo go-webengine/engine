@@ -131,6 +131,20 @@ func TestElementAtBreaksTiesByTreeOrder(t *testing.T) {
 			`<div id="host"><template shadowrootmode="open"><div id="wrap"><slot></slot></div></template><p id="light" style="margin:0;height:40px"></p></div>`,
 			"light",
 		},
+		{
+			"generated content over its host",
+			`<style>#box{position:relative;width:50px;height:50px}
+			 #box::before,#box::after{content:"";position:absolute;left:0;top:0;width:50px;height:50px}</style>
+			 <div id="box"></div>`,
+			"box",
+		},
+		{
+			"generated content smaller than its host",
+			`<style>#box{position:relative;width:50px;height:50px}
+			 #box::after{content:"";position:absolute;left:0;top:0;width:20px;height:20px}</style>
+			 <div id="box"></div>`,
+			"box",
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			live := openFixture(t, New(), `<html><body style="margin:0">`+c.body+`</body></html>`, image.Rect(0, 0, 300, 300))

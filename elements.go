@@ -36,15 +36,23 @@ func ElementsFromBox(root *layout.Box) map[*dom.Node]layout.Rect {
 //
 // Between elements of the same area, the one that comes last in tree order is
 // returned: a child that fills its parent, or a later sibling placed exactly
-// over an earlier one. Boxes of one level are painted in that order (CSS 2.1
-// Appendix E, https://www.w3.org/TR/CSS21/zindex.html), so without z-index it
-// is the one on top. ok is false when pt hits no element.
+// over an earlier one. Boxes of the same kind and level are painted in that
+// order (CSS 2.1 Appendix E, https://www.w3.org/TR/CSS21/zindex.html); a
+// positioned box is painted over a later one that is not, which this does not
+// model.
+//
+// The box of a ::before or ::after stands for the element that generates it:
+// generated content is not a node of the document, so no script expects it as
+// the target of an event. ok is false when pt hits no element.
 func ElementAt(index map[*dom.Node]layout.Rect, pt image.Point) (*dom.Node, bool) {
 	var best *dom.Node
 	var bestArea float64
 	for n, r := range index {
 		if !rectContains(r, pt) {
 			continue
+		}
+		if n.Tag == "#pseudo" {
+			n = n.Parent
 		}
 		area := r.W * r.H
 		if best == nil || area < bestArea {
