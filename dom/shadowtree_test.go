@@ -265,6 +265,22 @@ func TestHasAncestor(t *testing.T) {
 	}
 }
 
+// Building a deep tree one node at a time inserts a leaf under an ever deeper
+// parent: walking up each time would make that quadratic. The Parent link set by
+// hand below is one that only such a walk can see, since the leaf does not list
+// the node as its child.
+func TestHasAncestorDoesNotWalkForALeaf(t *testing.T) {
+	leaf, n := NewElement("p"), NewElement("b")
+	n.Parent = leaf
+	if HasAncestor(n, leaf) {
+		t.Error("walked up from the node to look for one that has no children")
+	}
+	AppendChild(leaf, NewText("x"))
+	if !HasAncestor(n, leaf) {
+		t.Error("did not walk up for a node that has children")
+	}
+}
+
 func TestHoldingShadowRoot(t *testing.T) {
 	host, sr := shadowed("my-widget")
 	top, inner := NewElement("p"), NewElement("b")
