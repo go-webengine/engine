@@ -22,6 +22,11 @@ them with the commands at the bottom. The measured-vs-Chrome numbers live in
 
 - **`template.content`**: a script could insert a `<template>`, or an element holding it, into the template's own content. The tree then had a loop, and reading `outerHTML` ended the whole process. Such an insertion now leaves the tree unchanged, like inserting an element into its own descendant.
 
+## 2026-12-27 — a document is a node with children
+
+- **`document`**: `appendChild()`, `insertBefore()`, `removeChild()`, `replaceChild()`, `append()`, `prepend()`, `replaceChildren()` and `cloneNode()` were missing, as were `childNodes`, `children`, `firstChild` and the other members that read its children. They now work, and a `MutationObserver` on the document sees the changes. An insertion the DOM standard forbids (text, a second element, a document) throws and changes nothing.
+- **Documents made by `createHTMLDocument()` and `createDocument()`** have the same members, plus `getElementById()`, `querySelector()`, `querySelectorAll()`, `getElementsByTagName()`, `getElementsByClassName()`, `createTextNode()`, `createComment()`, `createDocumentFragment()` and `importNode()`. `root.parentNode.removeChild(root)` threw a `TypeError` on them since `v0.55.7`.
+
 ## 2026-12-27 — `:root` needs a document
 
 - **`:root`** matched every element without a parent element, so an element just created by a script, or removed from the page, matched it in `matches()`, `closest()` and `querySelector()`. It now matches only the root element of a document.
