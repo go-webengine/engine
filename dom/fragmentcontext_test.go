@@ -60,6 +60,11 @@ func TestSetInnerHTMLParsesInItsElement(t *testing.T) {
 		{"template", `<tr><td>1</td></tr>`, `tr(td("1"))`},
 		{"html", `<title>t</title><p>x`, `head(title("t")) body(p("x"))`},
 		{"select", `<option>a<option>b`, `option("a") option("b")`},
+		{"select", `<input>x`, `input "x"`},
+		// The head takes what the body takes.
+		{"head", `<title>a</title>tail`, `title("a") "tail"`},
+		{"head", `<style>a</style><div>x</div><style>b</style>`, `style("a") div("x") style("b")`},
+		{"head", `<style>a</style><meta><x-y></x-y><link>`, `style("a") meta x-y link`},
 		// Elements that hold text only.
 		{"textarea", `a <b>c</b> &amp; d`, `"a <b>c</b> & d"`},
 		{"textarea", `a</textarea><b>c</b>`, `"a</textarea><b>c</b>"`},
@@ -87,8 +92,21 @@ func TestSetInnerHTMLParsesInItsElement(t *testing.T) {
 		{"math", `<mi/><mo/>`, `mi mo`},
 		{"math mrow", `<mi/><mo/>`, `mi mo`},
 		{"div", `<path/><rect/>`, `path(rect)`},
+		// Names that mean something in HTML mean nothing there.
+		{"svg template", `<path/><rect/>`, `path rect`},
+		{"svg template", ``, ``},
+		{"svg select", `<path/><rect/>`, `path rect`},
+		{"svg table", `<path/>x<rect/>`, `path "x" rect`},
+		{"svg tr", `<path/>x<rect/>`, `path "x" rect`},
+		{"svg head", `<path/>x<rect/>`, `path "x" rect`},
+		{"svg frameset", `<path/>x<rect/>`, `path "x" rect`},
+		{"svg textarea", `<path/>&gt;`, `path ">"`},
+		{"math template", `<mi/><mo/>`, `mi mo`},
+		{"math annotation-xml", `<svg/><mo/>`, `svg mo`},
 		// HTML again inside them.
 		{"svg foreignObject", `<div/><p>x`, `div(p("x"))`},
+		{"svg foreignObject", `<path/><rect/>`, `path(rect)`},
+		{"svg foreignObject template", `<tr><td>1</td></tr>`, `tr(td("1"))`},
 		{"svg foreignObject div", `<path/><rect/>`, `path(rect)`},
 		{"svg foreignObject style", `<a/>&gt;`, `"<a/>&gt;"`},
 		{"svg desc div", `<path/><rect/>`, `path(rect)`},

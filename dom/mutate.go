@@ -6,8 +6,6 @@ package dom
 import (
 	"sort"
 	"strings"
-
-	"golang.org/x/net/html"
 )
 
 // NewElement creates a detached element node with the given (lowercased) tag and
@@ -296,7 +294,11 @@ var voidElements = map[string]bool{
 func serialize(sb *strings.Builder, n *Node) {
 	switch n.Type {
 	case Text:
-		sb.WriteString(html.EscapeString(n.Text))
+		if holdsRawText(n.Parent) {
+			sb.WriteString(n.Text)
+		} else {
+			escape(sb, n.Text, false)
+		}
 	case Comment:
 		sb.WriteString("<!--")
 		sb.WriteString(n.Text)
@@ -313,7 +315,7 @@ func serialize(sb *strings.Builder, n *Node) {
 			sb.WriteByte(' ')
 			sb.WriteString(k)
 			sb.WriteString(`="`)
-			sb.WriteString(html.EscapeString(n.Attr[k]))
+			escape(sb, n.Attr[k], true)
 			sb.WriteByte('"')
 		}
 		sb.WriteByte('>')

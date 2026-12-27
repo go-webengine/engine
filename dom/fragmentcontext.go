@@ -58,6 +58,14 @@ func parserContext(n *Node) (ctx *html.Node, escapable bool) {
 		// The parser would stop at </textarea>, which ends nothing here: the
 		// element is not one the source has opened.
 		name, escapable = "plaintext", true
+	case namespace == "" && (name == "head" || name == "select"):
+		// The parser would drop what follows the first text or <div> of a head,
+		// and the <input> of a select. Browsers keep them.
+		name = "body"
+	case namespace != "" && name != "annotation-xml" && !holdsHTML(n):
+		// The parser would take the <template> or the <tr> of a drawing for the
+		// HTML element of that name.
+		name = namespace
 	}
 	ctx = &html.Node{Type: html.ElementNode, Data: name, DataAtom: atom.Lookup([]byte(name)), Namespace: namespace}
 	if encoding, ok := n.Attr["encoding"]; ok {

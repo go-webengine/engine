@@ -18,6 +18,11 @@ The committed PNGs under `testdata/renders/` back every claim here. Reproduce
 them with the commands at the bottom. The measured-vs-Chrome numbers live in
 [`bench/REPORT.md`](bench/REPORT.md).
 
+## 2026-12-27 — `innerHTML` returns style sheets and scripts unescaped
+
+- **Reading `innerHTML` and `outerHTML`**: the text of a `<style>` or a `<script>` was escaped like that of a paragraph, so `ul > li` was returned as `ul &gt; li`, and writing the result back broke the style sheet: `el.innerHTML = el.innerHTML` was enough. The text of `<style>`, `<script>`, `<xmp>`, `<iframe>`, `<noembed>`, `<noframes>`, `<noscript>` and `<plaintext>` is now returned as it is, as the HTML standard says. In an `<svg>` or a formula, where these are ordinary elements, it is still escaped.
+- **Characters escaped elsewhere**: a double quote is written `&quot;` in an attribute and left alone in text, an apostrophe is always left alone, and a no-break space is written `&nbsp;`. They were written `&#34;`, `&#39;` and as the bare character.
+
 ## 2026-12-27 — `innerHTML` is parsed in the context of its element
 
 - **`innerHTML` and `insertAdjacentHTML`**: the source was always parsed as if it were inside a `<body>`. `tbody.innerHTML = '<tr><td>1</td></tr>'` lost the row and the cell and kept only the text `1`. The source is now parsed as the content of the element that receives it, as the HTML standard says. This repairs rows, cells and columns written into a table, rows written into a `<template>`, tags written into a `<textarea>`, `<title>`, `<style>` or `<script>`, which are text there, and sibling shapes such as `<path/><rect/>` written into an `<svg>`. A shadow root uses its host as the context.
