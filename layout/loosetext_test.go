@@ -6,6 +6,9 @@ package layout
 import (
 	"strings"
 	"testing"
+
+	"github.com/go-webengine/engine/css"
+	"github.com/go-webengine/engine/dom"
 )
 
 // spacedText returns all the text of b, line by line and then child by child,
@@ -188,10 +191,26 @@ func TestMultiColKeepsOtherBoxesWhole(t *testing.T) {
 // first lays the container out more than once.
 func TestLooseTextInAMeasuredContainer(t *testing.T) {
 	for _, style := range []string{"display:grid", "column-count:2"} {
-		root := layoutHTML(t, `<html><body style="margin:0"><section style="display:flex"><div style="`+style+`">`+
-			`aa<p style="margin:0">bb</p>cc</div></section></body></html>`, 400)
+		doc, err := dom.Parse(`<html><body style="margin:0"><section style="display:flex"><div style="` + style + `">` +
+			`aa<p style="margin:0">bb</p>cc</div></section></body></html>`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sm := css.Cascade(doc)
+		root, _ := LayoutDocument(doc, sm, 400, fakeMeasurer{}, nil)
 		if got := spacedText(root); strings.Count(got, "aa") != 1 || strings.Count(got, "cc") != 1 {
 			t.Errorf("%s: text = %q, want aa and cc once each", style, got)
+		}
+		// The container is visited several times, to measure it and to place
+		// it: each run must keep one anonymous block, not get one per visit.
+		blocks := 0
+		for n := range sm {
+			if n.Tag == AnonymousTag {
+				blocks++
+			}
+		}
+		if blocks != 2 {
+			t.Errorf("%s: %d anonymous blocks in the style map, want 2, one per run", style, blocks)
 		}
 	}
 }
