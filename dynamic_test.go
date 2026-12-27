@@ -174,6 +174,28 @@ func TestDomSignatureAndLinkKey(t *testing.T) {
 	noHTML := &dom.Node{Type: dom.Document}
 	_ = domSignature(noHTML)
 
+	// A shadow root shows in no markup, yet its presence alone replaces the
+	// host's children, and what it holds is laid out.
+	page, _ := dom.Parse(`<html><body><p id="host">hi</p></body></html>`)
+	host := findByID(page, "host")
+	seen := map[uint64]string{domSignature(page): "no shadow root"}
+	inner := &dom.Node{Type: dom.Element, Tag: "b", Attr: map[string]string{}}
+	for _, step := range []struct {
+		name string
+		do   func()
+	}{
+		{"an empty shadow root", func() { host.Shadow = &dom.ShadowRoot{Host: host} }},
+		{"a child in it", func() { host.Shadow.Children = []*dom.Node{inner} }},
+		{"an attribute of that child", func() { inner.Attr["class"] = "x" }},
+	} {
+		step.do()
+		sig := domSignature(page)
+		if before, dup := seen[sig]; dup {
+			t.Errorf("%s: same signature as with %s", step.name, before)
+		}
+		seen[sig] = step.name
+	}
+
 	link, _ := dom.Parse(`<html><head><link rel="stylesheet" href="/a.css"><link rel="stylesheet" href="/b.css"></head><body></body></html>`)
 	none, _ := dom.Parse(`<html><head></head><body></body></html>`)
 	if linkKey(link) == linkKey(none) {

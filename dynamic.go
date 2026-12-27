@@ -149,6 +149,9 @@ func treeSignature(root *dom.Node) uint64 {
 			walk(c, depth+1)
 		}
 		if n.Shadow != nil {
+			// Even an empty shadow root replaces the host's own children
+			// (CSS Shadow §4.1), so its presence is part of the digest.
+			num(uint64(len(n.Shadow.Children)))
 			for _, c := range n.Shadow.Children {
 				walk(c, depth+1)
 			}
@@ -479,17 +482,14 @@ func textAlignString(a css.TextAlign) string {
 	return "left"
 }
 
-// domSignature is a structural+attribute+text digest of the document, used to
-// detect whether a script pass changed anything the cascade/layout depends on.
-// It is stable given the deterministic (sorted-attribute) serialization, so an
-// unchanged signature across a pass means the geometry is unchanged too (layout
-// is a pure function of DOM + styles + viewport) — the settle loop's fixpoint.
+// domSignature is the treeSignature of the document's <html> element, used to
+// detect whether a script pass changed anything the cascade/layout depends on:
+// an unchanged signature across a pass means the geometry is unchanged too
+// (layout is a pure function of DOM + styles + viewport) — the settle loop's
+// fixpoint. The markup would not do: a shadow tree a script builds is laid
+// out, but is not part of its host's serialization.
 func domSignature(root *dom.Node) uint64 {
-	h := fnv.New64a()
-	if el := dom.Find(root, "html"); el != nil {
-		_, _ = h.Write([]byte(dom.OuterHTML(el)))
-	}
-	return h.Sum64()
+	return treeSignature(dom.Find(root, "html"))
 }
 
 // settleState is what the settle loop carries between passes: the DOM
