@@ -234,6 +234,9 @@ func instantiate(set counterSet, n *dom.Node, name string, v int32, reversed boo
 		o := set[i].origin
 		if o == n || (o != nil && o.Parent == n.Parent && n.Parent != nil) {
 			set = append(set[:i], set[i+1:]...)
+		} else if root := dom.HoldingShadowRoot(n); root != nil && dom.HoldingShadowRoot(o) == root {
+			// Siblings at the top of a shadow root have no Parent to share.
+			set = append(set[:i], set[i+1:]...)
 		}
 	}
 	if len(set) >= maxCounters {
