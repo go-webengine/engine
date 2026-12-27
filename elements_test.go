@@ -105,6 +105,63 @@ func TestClickOnLooseTextReachesItsContainer(t *testing.T) {
 	}
 }
 
+// Elements of the same area are told apart by their place in the tree, the
+// later one winning. The index is a map, so each case is asked many times: a
+// choice left to the iteration order would not stay the same.
+func TestElementAtBreaksTiesByTreeOrder(t *testing.T) {
+	for _, c := range []struct{ name, body, want string }{
+		{
+			"a child that fills its ancestors",
+			`<div id="outer"><a id="link" href="/x" style="display:block;height:40px"></a></div>`,
+			"link",
+		},
+		{
+			"a later sibling over an earlier one",
+			`<div id="first" style="position:absolute;left:0;top:0;width:50px;height:50px"><i id="in" style="display:block;height:50px"></i></div>
+			 <div id="second" style="position:absolute;left:0;top:0;width:50px;height:50px"></div>`,
+			"second",
+		},
+		{
+			"an element of a shadow tree over its host",
+			`<div id="host"><template shadowrootmode="open"><div id="before" style="height:40px"></div><div id="after" style="height:40px;margin-top:-40px"></div></template></div>`,
+			"after",
+		},
+		{
+			"a slotted child over the shadow tree around it",
+			`<div id="host"><template shadowrootmode="open"><div id="wrap"><slot></slot></div></template><p id="light" style="margin:0;height:40px"></p></div>`,
+			"light",
+		},
+		{
+			"generated content over its host",
+			`<style>#box{position:relative;width:50px;height:50px}
+			 #box::before,#box::after{content:"";position:absolute;left:0;top:0;width:50px;height:50px}</style>
+			 <div id="box"></div>`,
+			"box",
+		},
+		{
+			"generated content smaller than its host",
+			`<style>#box{position:relative;width:50px;height:50px}
+			 #box::after{content:"";position:absolute;left:0;top:0;width:20px;height:20px}</style>
+			 <div id="box"></div>`,
+			"box",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			live := openFixture(t, New(), `<html><body style="margin:0">`+c.body+`</body></html>`, image.Rect(0, 0, 300, 300))
+			elems := live.Elements()
+			for range 200 {
+				n, ok := ElementAt(elems, image.Pt(10, 10))
+				if !ok {
+					t.Fatal("want a hit")
+				}
+				if n.Attr["id"] != c.want {
+					t.Fatalf("resolved to <%s id=%q>, want %s", n.Tag, n.Attr["id"], c.want)
+				}
+			}
+		})
+	}
+}
+
 func TestElementAtMissReportsFalse(t *testing.T) {
 	live := openFixture(t, New(), `<html><body>
 		<div id="box" style="width:10px;height:10px"></div>

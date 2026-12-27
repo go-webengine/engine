@@ -9,6 +9,7 @@ package engine
 
 import (
 	"image"
+	"slices"
 
 	"github.com/go-webengine/engine/dom"
 	"github.com/go-webengine/engine/layout"
@@ -31,7 +32,18 @@ func ElementsFromBox(root *layout.Box) map[*dom.Node]layout.Rect {
 // paint/z-order for OVERLAPPING siblings (e.g. one absolutely positioned
 // over another): LinkAt's equally simple first-match has been sufficient for
 // that case in practice, and a login-form-shaped page (the driving use case)
-// does not stack interactive controls. ok is false when pt hits no element.
+// does not stack interactive controls.
+//
+// Between elements of the same area, the one that comes last in tree order is
+// returned: a child that fills its parent, or a later sibling placed exactly
+// over an earlier one. Boxes of the same kind and level are painted in that
+// order (CSS 2.1 Appendix E, https://www.w3.org/TR/CSS21/zindex.html); a
+// positioned box is painted over a later one that is not, which this does not
+// model.
+//
+// The box of a ::before or ::after stands for the element that generates it:
+// generated content is not a node of the document, so no script expects it as
+// the target of an event. ok is false when pt hits no element.
 func ElementAt(index map[*dom.Node]layout.Rect, pt image.Point) (*dom.Node, bool) {
 	var best *dom.Node
 	var bestArea float64
@@ -39,12 +51,58 @@ func ElementAt(index map[*dom.Node]layout.Rect, pt image.Point) (*dom.Node, bool
 		if !rectContains(r, pt) {
 			continue
 		}
+		if n.Tag == "#pseudo" {
+			n = n.Parent
+		}
 		area := r.W * r.H
 		if best == nil || area < bestArea {
 			best, bestArea = n, area
+		} else if area == bestArea && follows(n, best) {
+			best = n
 		}
 	}
 	return best, best != nil
+}
+
+// follows reports whether a comes after b in tree order (preorder), a
+// descendant coming after its ancestors. The nodes of a shadow tree come after
+// its host and before the host's own children, which are shown inside it.
+func follows(a, b *dom.Node) bool {
+	pa, pb := treePath(a), treePath(b)
+	i := 0
+	for i < len(pa) && i < len(pb) && pa[i] == pb[i] {
+		i++
+	}
+	if i == 0 || i == len(pa) || i == len(pb) {
+		// One is an ancestor of the other, or they share no tree.
+		return i > 0 && len(pa) > len(pb)
+	}
+	return childPosition(pa[i-1], pa[i]) > childPosition(pb[i-1], pb[i])
+}
+
+// treePath returns the nodes from the root of the document down to n, going
+// through the host of each shadow tree.
+func treePath(n *dom.Node) []*dom.Node {
+	var path []*dom.Node
+	for n != nil {
+		path = append(path, n)
+		if n.Parent != nil {
+			n = n.Parent
+		} else {
+			n = n.ShadowHost
+		}
+	}
+	slices.Reverse(path)
+	return path
+}
+
+// childPosition ranks n among what hangs from parent: its children from 0 up,
+// and the top nodes of its shadow tree below 0.
+func childPosition(parent, n *dom.Node) int {
+	if i := slices.Index(parent.Children, n); i >= 0 || parent.Shadow == nil {
+		return i
+	}
+	return slices.Index(parent.Shadow.Children, n) - len(parent.Shadow.Children)
 }
 
 // rectContains reports whether pt (full-page image pixel coords) falls
