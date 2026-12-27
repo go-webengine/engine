@@ -295,13 +295,17 @@ func TestWorkerPostMessageDoesNotBlockItsOwnWakeUp(t *testing.T) {
 	start := time.Now()
 	deadline := start.Add(2 * time.Second)
 	for {
-		if got, _ := dom.Find(root, "body").Attribute("data-child"); got == "child:ok" {
+		// The doorbell rings BEFORE the child sleeps, so the answer may come
+		// first. The wait then sees the changed value and returns "not-equal"
+		// at once, which is as good as being woken ("ok"): either way the
+		// child did not sleep through the answer.
+		child, _ := dom.Find(root, "body").Attribute("data-child")
+		if child == "child:ok" || child == "child:not-equal" {
 			break
 		}
 		if time.Now().After(deadline) {
 			woke, _ := dom.Find(root, "body").Attribute("data-woke")
-			child, _ := dom.Find(root, "body").Attribute("data-child")
-			t.Fatalf("timed out waiting for data-child=%q: data-woke=%q data-child=%q (logs=%v)", "child:ok", woke, child, logs)
+			t.Fatalf("timed out waiting for the child to see the answer: data-woke=%q data-child=%q (logs=%v)", woke, child, logs)
 		}
 		sess.RunPending()
 		time.Sleep(workerTickInterval)
