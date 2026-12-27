@@ -520,11 +520,11 @@ func TestQueries(t *testing.T) {
 		console.log('closest='+d.closest('body').tagName+' closestNone='+d.closest('.zzz'));
 		console.log('matches='+d.matches('#d')+','+d.matches('.zzz'));
 		console.log('elqs='+document.body.querySelector('#d').tagName+' elqsNull='+(document.body.querySelector('.zzz')));
-		console.log('emptySel='+d.querySelectorAll('').length);
+		try { d.querySelectorAll(''); } catch(e) { console.log('emptySel='+e.name); }
 	`))
 	mustHave(t, logs, "qs=DIV", "qsnull=null", "byTag=1 all=true",
 		"clsEmpty=0", "byName=1", "byId=DIV idMiss=null",
-		"closest=BODY closestNone=null", "matches=true,false", "elqs=DIV", "emptySel=0")
+		"closest=BODY closestNone=null", "matches=true,false", "elqs=DIV", "emptySel=SyntaxError")
 }
 
 func TestTextNodeWrapper(t *testing.T) {

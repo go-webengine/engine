@@ -18,6 +18,11 @@ The committed PNGs under `testdata/renders/` back every claim here. Reproduce
 them with the commands at the bottom. The measured-vs-Chrome numbers live in
 [`bench/REPORT.md`](bench/REPORT.md).
 
+## 2026-12-27 — an invalid selector throws
+
+- **`querySelector`, `querySelectorAll`, `matches`, `closest`**: given a selector that is not valid CSS, such as `div:visible`, `[a=1]` or an empty string, they returned nothing, as if no element matched. They now throw a `SyntaxError` `DOMException`, on elements, documents, fragments and shadow roots. Libraries such as jQuery rely on this: they use their own selector engine only when the native call throws. A valid selector that the engine cannot match still returns nothing. Style sheets are read as before.
+- **The same methods called on another element**: `root.matches.call(element, selector)`, which is how jQuery tests an element, answered for `root`. The four methods of an element now answer for the node they are called on.
+
 ## 2026-12-27 — a document fragment is node type 11
 
 - **`DocumentFragment`**: fragments made by `createDocumentFragment`, `cloneNode`, `importNode` or a range, and `template.content`, reported `nodeType` 1 and the name `#FRAGMENT`, so a script testing the type took them for elements. They now report `nodeType` 11 and `nodeName` `#document-fragment`, and their `tagName` and `localName` are undefined. Shadow roots already did. `parentElement`, `offsetParent` and `closest` returned the fragment for a node inside it; they now stop below it.
