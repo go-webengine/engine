@@ -65,6 +65,9 @@ func (b *binder) defineDocumentChanges(d *goja.Object, doc *dom.Node) {
 	})
 	d.Set("insertBefore", func(call goja.FunctionCall) goja.Value {
 		n := b.mustNode(call.Argument(0))
+		if len(call.Arguments) < 2 {
+			panic(b.vm.NewTypeError("insertBefore takes two arguments"))
+		}
 		following := []*dom.Node(nil)
 		if at := call.Argument(1); !goja.IsNull(at) && !goja.IsUndefined(at) {
 			following = doc.Children[b.documentChild(doc, at):]
@@ -242,11 +245,15 @@ func flatten(b *binder, nodes ...*dom.Node) []*dom.Node {
 }
 
 // mustSuitDocument throws a HierarchyRequestError unless doc can hold nodes
-// once the children in leaving are gone: no text, and one element at most.
+// once the children in leaving are gone: no document, no text, no node that
+// holds doc itself, and one element at most.
 // Reference: https://dom.spec.whatwg.org/#concept-node-ensure-pre-insertion-validity
 func (b *binder) mustSuitDocument(doc *dom.Node, nodes, leaving []*dom.Node) {
 	elements := 0
 	for _, n := range nodes {
+		if n.Type == dom.Document || dom.HasAncestor(doc, n) {
+			panic(b.domException("HierarchyRequestError", "a document cannot hold a document or its own ancestor"))
+		}
 		if n.Type == dom.Text {
 			panic(b.domException("HierarchyRequestError", "a document cannot hold text"))
 		}

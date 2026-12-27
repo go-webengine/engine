@@ -172,19 +172,26 @@ func TestDocumentRefusesChildren(t *testing.T) {
 		says('null new', function () { d.replaceChild(null, r); });
 		says('null old', function () { d.replaceChild(d.createComment('n'), null); });
 		says('null removed', function () { d.removeChild(null); });
+		says('no reference', function () { d.insertBefore(d.createComment('n')); });
+		says('document in fragment', function () { d.appendChild(fragment(made())); });
 		says('empty fragment', function () { d.appendChild(fragment()); });
+		var inner = div(), outer = div();
+		outer.appendChild(inner);
+		inner.appendChild(d);
+		says('parent for root', function () { d.replaceChild(inner, r); });
+		says('ancestor for root', function () { d.replaceChildren(outer); });
 		console.log('page='+err(function () { document.appendChild(div()); })+' '+document.childElementCount);
 	`))
 	const same = " html,#comment"
 	for _, name := range []string{"second element", "own root", "text", "string", "document", "itself", "shadow root",
 		"text in fragment", "element in fragment", "comment then element", "two in fragment", "two at once",
-		"element for comment"} {
+		"element for comment", "document in fragment", "parent for root", "ancestor for root"} {
 		mustHave(t, logs, name+"=HierarchyRequestError"+same)
 	}
 	for _, name := range []string{"foreign reference", "foreign old", "foreign removed"} {
 		mustHave(t, logs, name+"=NotFoundError"+same)
 	}
-	for _, name := range []string{"null child", "null inserted", "bad reference", "null new", "null old", "null removed"} {
+	for _, name := range []string{"null child", "null inserted", "bad reference", "null new", "null old", "null removed", "no reference"} {
 		mustHave(t, logs, name+"=TypeError"+same)
 	}
 	mustHave(t, logs, "empty fragment=none"+same, "page=HierarchyRequestError 1")
