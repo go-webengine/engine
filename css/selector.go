@@ -5,6 +5,7 @@ package css
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -746,16 +747,13 @@ func prevElementSibling(n *dom.Node) *dom.Node {
 		}
 		siblings = n.Parent.Children
 	}
-	var prev *dom.Node
-	for _, c := range siblings {
-		if c == n {
-			return prev
-		}
-		if c.Type == dom.Element {
-			prev = c
+	// Finding n compares pointers only: no sibling is read before it is reached.
+	for i := slices.Index(siblings, n) - 1; i >= 0; i-- {
+		if siblings[i].Type == dom.Element {
+			return siblings[i]
 		}
 	}
-	return prev
+	return nil
 }
 
 func nextElementSibling(n *dom.Node) *dom.Node {
@@ -766,13 +764,13 @@ func nextElementSibling(n *dom.Node) *dom.Node {
 		}
 		siblings = n.Parent.Children
 	}
-	found := false
-	for _, c := range siblings {
-		if found && c.Type == dom.Element {
-			return c
-		}
-		if c == n {
-			found = true
+	i := 0
+	for i < len(siblings) && siblings[i] != n {
+		i++
+	}
+	for i++; i < len(siblings); i++ {
+		if siblings[i].Type == dom.Element {
+			return siblings[i]
 		}
 	}
 	return nil
@@ -790,16 +788,16 @@ func elementPosition(n *dom.Node) int {
 		}
 		siblings = n.Parent.Children
 	}
-	pos := 0
+	pos := 1
 	for _, c := range siblings {
-		if c.Type == dom.Element {
-			pos++
-		}
 		if c == n {
 			return pos
 		}
+		if c.Type == dom.Element {
+			pos++
+		}
 	}
-	return pos
+	return pos - 1
 }
 
 // elementPositionOfType is elementPosition's same-tag-only analogue, for
@@ -814,16 +812,16 @@ func elementPositionOfType(n *dom.Node) int {
 		}
 		siblings = n.Parent.Children
 	}
-	pos := 0
+	pos := 1
 	for _, c := range siblings {
-		if c.Type == dom.Element && c.Tag == n.Tag {
-			pos++
-		}
 		if c == n {
 			return pos
 		}
+		if c.Type == dom.Element && c.Tag == n.Tag {
+			pos++
+		}
 	}
-	return pos
+	return pos - 1
 }
 
 // elementPositionFromEnd is elementPosition counted from the END instead of
@@ -838,17 +836,17 @@ func elementPositionFromEnd(n *dom.Node) int {
 		}
 		siblings = n.Parent.Children
 	}
-	pos := 0
+	pos := 1
 	for i := len(siblings) - 1; i >= 0; i-- {
 		c := siblings[i]
-		if c.Type == dom.Element {
-			pos++
-		}
 		if c == n {
 			return pos
 		}
+		if c.Type == dom.Element {
+			pos++
+		}
 	}
-	return pos
+	return pos - 1
 }
 
 // elementPositionOfTypeFromEnd combines elementPositionOfType's same-tag-only
@@ -862,17 +860,17 @@ func elementPositionOfTypeFromEnd(n *dom.Node) int {
 		}
 		siblings = n.Parent.Children
 	}
-	pos := 0
+	pos := 1
 	for i := len(siblings) - 1; i >= 0; i-- {
 		c := siblings[i]
-		if c.Type == dom.Element && c.Tag == n.Tag {
-			pos++
-		}
 		if c == n {
 			return pos
 		}
+		if c.Type == dom.Element && c.Tag == n.Tag {
+			pos++
+		}
 	}
-	return pos
+	return pos - 1
 }
 
 // nthAnBRe matches the "An+B" grammar's general form: an optional signed
