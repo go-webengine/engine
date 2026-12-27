@@ -18,6 +18,10 @@ The committed PNGs under `testdata/renders/` back every claim here. Reproduce
 them with the commands at the bottom. The measured-vs-Chrome numbers live in
 [`bench/REPORT.md`](bench/REPORT.md).
 
+## 2026-12-27 — a `<template>` stays out of its own content
+
+- **`template.content`**: a script could insert a `<template>`, or an element holding it, into the template's own content. The tree then had a loop, and reading `outerHTML` ended the whole process. Such an insertion now leaves the tree unchanged, like inserting an element into its own descendant.
+
 ## 2026-12-27 — `:root` needs a document
 
 - **`:root`** matched every element without a parent element, so an element just created by a script, or removed from the page, matched it in `matches()`, `closest()` and `querySelector()`. It now matches only the root element of a document.
