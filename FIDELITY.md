@@ -26,7 +26,7 @@ them with the commands at the bottom. The measured-vs-Chrome numbers live in
 ## 2026-12-27 — `innerHTML` is parsed in the context of its element
 
 - **`innerHTML` and `insertAdjacentHTML`**: the source was always parsed as if it were inside a `<body>`. `tbody.innerHTML = '<tr><td>1</td></tr>'` lost the row and the cell and kept only the text `1`. The source is now parsed as the content of the element that receives it, as the HTML standard says. This repairs rows, cells and columns written into a table, rows written into a `<template>`, tags written into a `<textarea>`, `<title>`, `<style>` or `<script>`, which are text there, and sibling shapes such as `<path/><rect/>` written into an `<svg>`. A shadow root uses its host as the context.
-- **Limits**: an SVG element made with `createElementNS` and not yet inserted into an `<svg>` still has its source parsed as HTML. `insertAdjacentHTML('beforebegin', …)` and `'afterend'` on an element without a parent insert nothing, where a browser throws.
+- **Limits**: an SVG element made with `createElementNS` and not yet inserted into an `<svg>` still has its source parsed as HTML. An `<input>` written into a `<select>` is kept, as Chromium does, where the HTML standard drops it; an inner `<select>` is kept too, where both drop it. `insertAdjacentHTML('beforebegin', …)` and `'afterend'` on an element without a parent insert nothing, where a browser throws.
 
 ## 2026-12-27 — `:scope` matches
 
