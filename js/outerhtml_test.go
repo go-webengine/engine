@@ -1,6 +1,9 @@
 package js
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // outerHTMLHelpers builds on #d: err(f) is the name of the error f throws, and
 // records(target, f) what a MutationObserver of target saw while f ran.
@@ -104,6 +107,23 @@ func TestSetOuterHTML(t *testing.T) {
 				t.Errorf("logs = %q, want only %q", logs, c.want)
 			}
 		})
+	}
+}
+
+// The parser refuses elements nested too deep. The element then stays, and the
+// log says why. Without a parent the source is not even parsed.
+func TestSetOuterHTMLRefusedSource(t *testing.T) {
+	_, logs, _ := runJS(t, page(outerHTMLHelpers+`
+		var deep='<div>'.repeat(600);
+		document.createElement('b').outerHTML=deep;
+		console.log('alone;');
+		d.innerHTML='<i>1</i><b>2</b>';
+		d.lastChild.outerHTML=deep;
+		console.log(d.innerHTML+';');
+	`))
+	if len(logs) != 3 || logs[0] != "log: alone;" ||
+		!strings.Contains(logs[1], "outerHTML: ") || logs[2] != "log: <i>1</i><b>2</b>;" {
+		t.Errorf("logs = %q, want one error, for the element with a parent, and no change", logs)
 	}
 }
 
