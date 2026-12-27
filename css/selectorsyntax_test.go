@@ -11,8 +11,11 @@ var validSelectors = []string{
 	".foo.bar", "a#b.c", "#-a", "#--", "--x", "é", ".\u00a0", "a/**/.b", "a/**/ /**/b", "/* a */ b", "a/*",
 	"*|a", "|a", "*|*", "|*",
 
+	// The nesting selector.
+	"&", "&&", "& > li", "li:not(& > li)", "div&", "&.a", "&::before", "a &",
+
 	// Escapes.
-	`:\68 over`, `:hove\72`, `#\31 a`, `#\31`,`.\000031a`, `.a\:b`, `\`, `-\61`, ".\\61\r\nb", "a\x00",
+	`:\68 over`, `:hove\72`, `#\31 a`, `#\31`, `.\000031a`, `.a\:b`, `\`, `-\61`, ".\\61\r\nb", "a\x00",
 
 	// Attribute selectors.
 	"[a]", "[ a ]", "[a=b]", `[a="b"]`, "[a='b' ]", "[a~=b]", "[a|=b]", "[a^=b]", "[a$=b]", "[a*=b]",
@@ -25,6 +28,7 @@ var validSelectors = []string{
 	":root", ":ROOT", "a:hover", ":not(a)", ":not( a , b )", ":not(a b)", ":not(:not(a))", ":host", ":host(.a)",
 	":host( .a )", ":host-context(.a)", ":has(a)", ":has(> a, + b)", ":not(:has(a))", ":dir(rtl)", ":state(x)",
 	`:lang(fr, "en")`, ":heading", ":heading(1, 2)", ":current(p)", ":-webkit-any-link",
+	":window-inactive",
 
 	// Forgiving lists.
 	":is()", ":where()", ":is(::before, 1x)", ":is([a='('], {[()]})", ":has(:is(:has(a)))", ":is(/*)*/)",
@@ -50,6 +54,12 @@ var invalidSelectors = []string{
 	"", " ", "/**/", ",", "div,", ",div", "a,,b", ">", ">*", "a >", "a > > b", "div ++ a, p", "div ~~ a, p", "a || || b",
 	".", "#", ". a", "# a", ".5cm", "..test", ".foo..quux", ".bar.", "#1a", "1a", "-", "-1", ".-1",
 
+	// A type selector comes before the nesting selector, not after it.
+	"&div", "&*", "::before&",
+
+	// No name.
+	"a:(b)", "a::(b)", "::-webkit-scrollbar::", "::-webkit-scrollbar:",
+
 	// Characters no selector holds.
 	"[", "]", "(", ")", "{", "}", "<", "div % a, p", "a!", "a;b", "a)", "a]", "a*", ".a*", "a{}", "$|div", "^|div",
 	"\\\na", "\\\fa", "a\\\n", `"a"`,
@@ -59,7 +69,7 @@ var invalidSelectors = []string{
 
 	// Attribute selectors.
 	"[]", "[*]", "[*=test]", "[*|*=test]", "[class= space unquoted ]", "[a=1]", "[a=]", "[a==b]", "[a!=b]", "[a b]",
-	"[a=b x]", "[a=b i i]", `[a="b"x]`, "[a='b'], ::nope","[a=\"b\nc\"]", "[a~b]", "[1]", "[a=b)", "[a)",
+	"[a=b x]", "[a=b i i]", `[a="b"x]`, "[a='b'], ::nope", "[a=\"b\nc\"]", "[a~b]", "[1]", "[a=b)", "[a)",
 
 	// Unknown names, and functions with the wrong arguments.
 	"div:example", "div::example", ":visible", "div:visible", ":eq(1)", ":contains(a)", ":", "::", ": before",

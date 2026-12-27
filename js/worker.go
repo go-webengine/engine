@@ -97,6 +97,7 @@ func newWorkerBinder(opt Options, deadline time.Time, root *binder) *binder {
 		vm:         goja.New(),
 		opt:        opt,
 		cache:      map[*dom.Node]*goja.Object{},
+		nodes:      map[*goja.Object]*dom.Node{},
 		windowNode: self,
 		docNode:    self,
 		listeners:  map[*dom.Node]map[string][]*eventListenerEntry{},

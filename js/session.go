@@ -88,6 +88,7 @@ func Begin(root *dom.Node, opt Options) *Session {
 		root:        root,
 		opt:         opt,
 		cache:       map[*dom.Node]*goja.Object{},
+		nodes:       map[*goja.Object]*dom.Node{},
 		windowNode:  &dom.Node{Type: dom.Element, Tag: "#window"},
 		docNode:     root,
 		listeners:   map[*dom.Node]map[string][]*eventListenerEntry{},

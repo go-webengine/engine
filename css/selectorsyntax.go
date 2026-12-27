@@ -266,6 +266,8 @@ func (p *selectorSyntax) compound(rules listRules) (pseudoElement, ok bool) {
 			if !p.attribute() {
 				return false, false
 			}
+		case c == '&' && last == "": // the nesting selector
+			p.i++
 		default:
 			return last != "", some
 		}
@@ -342,10 +344,7 @@ func (p *selectorSyntax) attribute() bool {
 // pseudo-element, and "" for a pseudo-class.
 func (p *selectorSyntax) pseudo(rules listRules, on string) (element string, ok bool) {
 	double := p.eat(":")
-	name, ok := p.ident()
-	if !ok {
-		return "", false
-	}
+	name, _ := p.ident() // a missing name is "", which is in no table below
 	function := p.eat("(")
 	if !double && !legacyPseudoElements[name] {
 		return "", p.pseudoClass(name, function, rules, on)
@@ -600,7 +599,8 @@ var (
 		in-range out-of-range required optional user-valid user-invalid
 		root empty first-child last-child only-child
 		first-of-type last-of-type only-of-type
-		-webkit-any-link -webkit-autofill -webkit-full-screen`)
+		-webkit-any-link -webkit-autofill -webkit-full-screen
+		-webkit-autofill-selected -webkit-full-screen-ancestor window-inactive`)
 
 	// scrollbarPseudoClasses qualify the parts of a scroll bar, and only after
 	// a pseudo-element.

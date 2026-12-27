@@ -203,6 +203,7 @@ type binder struct {
 	root  *dom.Node // the Document node
 	opt   Options
 	cache map[*dom.Node]*goja.Object
+	nodes map[*goja.Object]*dom.Node // the way back, for the objects wrap made
 
 	// protos maps each DOM/BOM interface name (HTMLElement, Text, Event, …) to its
 	// `.prototype`, built by installInterfaces. wrap() stamps a node wrapper with

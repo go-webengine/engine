@@ -51,6 +51,7 @@ func (b *binder) wrap(n *dom.Node) goja.Value {
 	}
 	o := b.vm.NewObject()
 	b.cache[n] = o
+	b.nodes[o] = n
 	switch n.Type {
 	case dom.Text:
 		b.defineText(o, n)
@@ -516,12 +517,14 @@ func (b *binder) defineElement(o *goja.Object, n *dom.Node) {
 	})
 
 	o.Set("querySelector", func(call goja.FunctionCall) goja.Value {
+		n := b.receiver(call, o, n)
 		if got := b.query(n, call.Argument(0).String(), true); len(got) > 0 {
 			return b.wrap(got[0])
 		}
 		return goja.Null()
 	})
 	o.Set("querySelectorAll", func(call goja.FunctionCall) goja.Value {
+		n := b.receiver(call, o, n)
 		return b.wrapList(b.query(n, call.Argument(0).String(), false))
 	})
 	o.Set("getElementsByTagName", func(call goja.FunctionCall) goja.Value {
@@ -531,10 +534,10 @@ func (b *binder) defineElement(o *goja.Object, n *dom.Node) {
 		return b.wrapList(byClass(n, strings.Fields(call.Argument(0).String())))
 	})
 	o.Set("closest", func(call goja.FunctionCall) goja.Value {
-		return b.wrap(b.closest(n, call.Argument(0).String()))
+		return b.wrap(b.closest(b.receiver(call, o, n), call.Argument(0).String()))
 	})
 	o.Set("matches", func(call goja.FunctionCall) goja.Value {
-		return b.vm.ToValue(b.matches(n, call.Argument(0).String()))
+		return b.vm.ToValue(b.matches(b.receiver(call, o, n), call.Argument(0).String()))
 	})
 
 	o.Set("addEventListener", func(call goja.FunctionCall) goja.Value {
@@ -1257,12 +1260,34 @@ func (b *binder) node(v goja.Value) *dom.Node {
 	if !ok {
 		return nil
 	}
+	if n, ok := b.nodes[obj]; ok {
+		return n
+	}
+	// Documents and shadow roots do not come from wrap.
 	for n, o := range b.cache {
 		if o == obj {
 			return n
 		}
 	}
 	return nil
+}
+
+// receiver is the node a method of o was called on. Each object has its own
+// methods, bound to its node n, but a script may borrow one for another node:
+// jQuery calls document.documentElement.matches.call(element, selector). The
+// method called on no node at all keeps its own.
+func (b *binder) receiver(call goja.FunctionCall, o *goja.Object, n *dom.Node) *dom.Node {
+	if call.This == goja.Value(o) {
+		return n
+	}
+	other := b.node(call.This)
+	switch {
+	case other == nil:
+		return n
+	case isShadowNode(other): // has no children of its own
+		return shadowView(other.ShadowHost.Shadow)
+	}
+	return other
 }
 
 // coerceNode turns an appendChild/append argument into a node: an existing node

@@ -21,6 +21,7 @@ them with the commands at the bottom. The measured-vs-Chrome numbers live in
 ## 2026-12-27 — an invalid selector throws
 
 - **`querySelector`, `querySelectorAll`, `matches`, `closest`**: given a selector that is not valid CSS, such as `div:visible`, `[a=1]` or an empty string, they returned nothing, as if no element matched. They now throw a `SyntaxError` `DOMException`, on elements, documents, fragments and shadow roots. Libraries such as jQuery rely on this: they use their own selector engine only when the native call throws. A valid selector that the engine cannot match still returns nothing. Style sheets are read as before.
+- **The same methods called on another element**: `root.matches.call(element, selector)`, which is how jQuery tests an element, answered for `root`. The four methods of an element now answer for the node they are called on.
 
 ## 2026-12-27 — a document fragment is node type 11
 

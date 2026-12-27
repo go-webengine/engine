@@ -65,3 +65,29 @@ func TestSelectorFallbackOfLibraries(t *testing.T) {
 	`))
 	mustHave(t, logs, "1 native / own engine")
 }
+
+// A method borrowed from one element works on the node it is called on, as
+// jQuery does with document.documentElement.matches.
+func TestSelectorMethodsUseThis(t *testing.T) {
+	_, logs, _ := runJS(t, page(`
+		var ul=document.createElement('ul'); ul.innerHTML='<li class="a"><b></b></li><li></li>';
+		var a=ul.firstChild, b=a.firstChild, root=document.documentElement;
+		var fragment=document.createDocumentFragment(); fragment.appendChild(document.createElement('i'));
+		var shadow=document.createElement('div').attachShadow({mode:'open'}); shadow.innerHTML='<u></u>';
+		console.log('matches='+root.matches.call(a,'li.a')+','+root.matches.call(ul,'li.a')+','+a.matches.call(root,'li.a'));
+		console.log('closest='+(root.closest.call(b,'li')===a)+','+root.closest.call(b,'p'));
+		console.log('querySelector='+(root.querySelector.call(ul,'b')===b)+','+root.querySelector.call(b,'b'));
+		console.log('querySelectorAll='+root.querySelectorAll.call(ul,'li').length+','+root.querySelectorAll.call(a,'li').length);
+		console.log('others='+root.querySelectorAll.call(fragment,'i').length+','+root.querySelectorAll.call(shadow,'u').length+
+			','+a.querySelectorAll.call(document,'html').length);
+		var matches=a.matches, closest=a.closest;
+		console.log('no node='+matches('li.a')+','+matches.call({},'li.a')+','+matches.call(null,'li.a')+','+(closest('li')===a));
+	`))
+	mustHave(t, logs,
+		"matches=true,false,false",
+		"closest=true,null",
+		"querySelector=true,null",
+		"querySelectorAll=2,0",
+		"others=1,1,1",
+		"no node=true,true,true,true")
+}
