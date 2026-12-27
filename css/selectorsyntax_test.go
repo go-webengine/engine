@@ -36,7 +36,7 @@ var validSelectors = []string{
 	":nth-child(2n + 1 of .a)", ":nth-child(2n of .a, b)", ":nth-last-child(odd of a)",
 
 	// Pseudo-elements.
-	"::before", ":before", "a::after", "::slotted(a)", "::slotted( a )", "::slotted(a)::before", "::part(a b)",
+	"::before", ":before", "a::after", "::slotted(a)", "::slotted( a )", "::slotted(a)::before", "::part(a b)", "::part( a )",
 	"::part(a)::before", "::part(a):hover", "::before::marker", "::before:hover", "::highlight(x)", "::cue(b)",
 	"::cue", "::placeholder", "::details-content", "::view-transition-group(*)", "::-webkit-foo", "::before ",
 	"::-webkit-scrollbar-thumb:horizontal", "::-webkit-scrollbar::-webkit-scrollbar-thumb",
