@@ -472,7 +472,7 @@ func (l *layouter) contents(box *Box, node *dom.Node, st *css.Style, cx, cw, top
 	if w, h, ok := l.replacedSize(node); ok {
 		dh := l.replacedHeight(w, h, cw)
 		b.commit()
-		item := &InlineItem{Image: node, Style: st, ImgW: w, ImgH: h,
+		item := &InlineItem{Image: node, Style: st.ReplacedContent(), ImgW: w, ImgH: h,
 			Width: cw, Ascent: dh, LineHeight: dh, X: cx, Y: b.y}
 		box.Lines = []*LineBox{{X: cx, Y: b.y, W: cw, H: dh, Items: []*InlineItem{item}}}
 		b.y += dh
@@ -512,7 +512,7 @@ func (l *layouter) contents(box *Box, node *dom.Node, st *css.Style, cx, cw, top
 			}
 		}
 		b.commit()
-		item := &InlineItem{Node: node, FormControl: node, Style: st,
+		item := &InlineItem{Node: node, FormControl: node, Style: st.ReplacedContent(),
 			Width: w, Ascent: h, LineHeight: h, X: cx, Y: b.y, Label: label, Icon: icon, LeadingIcon: leadingIcon}
 		box.Lines = []*LineBox{{X: cx, Y: b.y, W: cw, H: h, Items: []*InlineItem{item}}}
 		b.y += h

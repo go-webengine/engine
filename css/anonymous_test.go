@@ -47,3 +47,30 @@ func TestAnonymousBlock(t *testing.T) {
 		t.Error("the parent's style changed")
 	}
 }
+
+// TestReplacedContent checks that what fills a replaced element's box is
+// styled as a plain child would be, plus the properties that say how it is
+// drawn.
+func TestReplacedContent(t *testing.T) {
+	root, err := dom.Parse(`<html><body><section style="color:#123456;font-size:30px;visibility:hidden;` +
+		`image-rendering:pixelated;object-fit:cover;appearance:none;background:#f00;opacity:.5;padding:3px;` +
+		`border:1px solid;border-radius:4px;position:relative;top:4px;transform:translate(1px,2px);` +
+		`filter:blur(1px);display:flex"><div></div></section></body></html>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sm := Cascade(root)
+	section := sm[dom.Find(root, "section")]
+	before := *section
+	want := *sm[dom.Find(root, "div")]
+	if section.ObjectFit == want.ObjectFit || !section.AppearanceNone {
+		t.Fatalf("object-fit %v, appearance:none %v: not set by the page", section.ObjectFit, section.AppearanceNone)
+	}
+	want.Display, want.ObjectFit, want.AppearanceNone = DisplayInline, section.ObjectFit, true
+	if got := section.ReplacedContent(); !reflect.DeepEqual(*got, want) {
+		t.Errorf("replaced content style = %+v\nwant %+v", *got, want)
+	}
+	if !reflect.DeepEqual(before, *section) {
+		t.Error("the element's style changed")
+	}
+}

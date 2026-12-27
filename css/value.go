@@ -1756,6 +1756,20 @@ func (s *Style) AnonymousBlock() *Style {
 	return &a
 }
 
+// ReplacedContent returns the style of what fills the content box of a
+// replaced element or form control styled s that has a box of its own: the
+// inherited properties of s and those that say how the content is drawn. What
+// s draws or does as a box — its background, border, filter, offsets — belongs
+// to that box alone, or it would be applied to the content a second time.
+//
+// The conditions of AnonymousBlock on s and on the result hold here too.
+func (s *Style) ReplacedContent() *Style {
+	c := inheritFrom(*s)
+	c.ObjectFit = s.ObjectFit
+	c.AppearanceNone = s.AppearanceNone
+	return &c
+}
+
 // ParseColor is parseColor, exported for a context with no stylesheet or
 // cascade to resolve a colour through — Canvas2D's fillStyle/strokeStyle
 // (js/canvas.go), set directly from a script as a plain string.

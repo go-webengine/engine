@@ -624,7 +624,9 @@ func (e *Engine) finishSettle(ctx context.Context, doc *Document, vpW, vpH int, 
 // dark-mode class toggle to actually recolor rendered text. A node with no
 // entry in sm (e.g. a synthetic item with no originating element) keeps its
 // current Style, except the anonymous block around loose text, which takes its
-// style from its parent.
+// style from its parent, and the picture or control filling the box of a
+// block-level replaced element, whose style is derived from that box's as
+// layout does.
 func reskin(box *layout.Box, sm css.StyleMap) {
 	if box == nil {
 		return
@@ -639,6 +641,10 @@ func reskin(box *layout.Box, sm css.StyleMap) {
 	}
 	for _, line := range box.Lines {
 		for _, item := range line.Items {
+			if n := box.Node; n != nil && (item.Image == n || item.FormControl == n) {
+				item.Style = box.Style.ReplacedContent()
+				continue
+			}
 			if item.Node == nil {
 				continue
 			}
