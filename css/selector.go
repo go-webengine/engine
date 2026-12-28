@@ -1663,21 +1663,19 @@ func splitPseudos(s string) (base string, pseudos []string) {
 // and, for a functional pseudo, its parenthesised argument. What follows is
 // the rest of the compound.
 func pseudoEnd(p string) int {
-	depth := 0
 	for i := 0; i < len(p); i++ {
 		switch p[i] {
 		case '\\':
 			i++
 		case '(':
-			depth++
-		case ')':
-			if depth > 0 {
-				depth--
+			// A quoted attribute value can contain parentheses and dots.
+			close, ok := matchParenQuoted(p, i)
+			if !ok {
+				return len(p)
 			}
+			i = close
 		case '.', '#', '[', '&':
-			if depth == 0 {
-				return i
-			}
+			return i
 		}
 	}
 	return len(p)
