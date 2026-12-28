@@ -609,3 +609,31 @@ func TestSimpleSelectorAfterPseudoClass(t *testing.T) {
 		}
 	}
 }
+
+func TestQuotedParenthesesInPseudoClass(t *testing.T) {
+	link := el("a", "", "link")
+	for _, tc := range []struct{ selector, href string }{
+		{`a:not([href="a)b.c"]).link`, "a)b.c"},
+		{`a:not([href='a)b#c']).link`, "a)b#c"},
+		{`a:not([href="a\")b.c"]).link`, `a")b.c`},
+		{`a:not([href='a(b']).link`, "a(b"},
+		{`a:not(:not(.other)[href="a)b.c"]).link`, "a)b.c"},
+	} {
+		sels := ParseSelectorList(tc.selector)
+		if len(sels) != 1 {
+			t.Errorf("%s: parsed to %d selectors, want 1", tc.selector, len(sels))
+			continue
+		}
+		link.Attr["href"] = "other"
+		if !sels[0].Matches(link) {
+			t.Errorf("%s should match a different href", tc.selector)
+		}
+		if sels[0].Matches(el("a", "", "")) {
+			t.Errorf("%s lost the trailing class", tc.selector)
+		}
+		link.Attr["href"] = tc.href
+		if sels[0].Matches(link) {
+			t.Errorf("%s should exclude %q", tc.selector, tc.href)
+		}
+	}
+}
