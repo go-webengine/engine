@@ -3,61 +3,89 @@
 
 package css
 
-import (
-	"regexp"
-	"strings"
-)
+import "strings"
 
-// supportsConditionHolds evaluates an @supports condition (the text after
-// "@supports", not yet parenthesis-checked), recognising only ONE specific
-// feature test — whether this engine supports the light-dark() CSS function
-// — rather than a general property/value feature-query evaluator.
-//
-// Real CSS ships exactly this test as postcss-preset-env's own light-dark()
-// polyfill (confirmed live on developer.mozilla.org): it emits a POSITIVE
-// `@supports (color: light-dark(red,red))` block using the native function
-// directly, and a NEGATIVE `@supports not (color: light-dark(tan,tan))`
-// fallback that instead threads the colour through an intermediate custom
-// property (a "CSS toggle", see the doc comment on resolveOneVar in vars.go)
-// — so that exactly one of the two blocks' declarations is meant to apply,
-// depending on real support. This engine HAS a real, working native
-// light-dark() (see lightdark.go, which always resolves to its dark branch —
-// this engine's fixed rendering preference) — so before this existed, BOTH
-// @supports blocks were skipped wholesale like any other unrecognised
-// at-rule, leaving neither the correct native declaration NOR its own
-// fallback in effect; only the polyfill's own UNCONDITIONAL default (a
-// toggle variable that is only ever valid when a SEPARATE, real dark-mode
-// selector also matched) determined the final value — and since that
-// default is deliberately written to be invalid-at-computed-value-time on
-// its own, resolving it fell through to variable's OWN outer fallback,
-// which is the LIGHT-mode-appropriate colour, wrong for this engine's
-// dark-mode-only rendering. Confirmed live: developer.mozilla.org's own
-// `--color-border-primary` (used, among other places, by its "In this
-// article" table-of-contents links' box-shadow-simulated left border)
-// resolved to a light-mode grey instead of the correct, much more subtle
-// dark-mode one, making every TOC link look like it had an unwanted solid
-// highlight box.
-//
-// Any OTHER @supports condition (a property/value pair this engine does not
-// specifically recognise, a selector() query, an unrelated feature test)
-// still returns false here — the SAME "drop the whole block" behaviour as
-// before this function existed. This is a narrow, honest answer for one
-// capability this engine actually has, not a general feature-query engine.
+// supportsConditionHolds evaluates @supports for colour declarations. Tailwind
+// probes color-mix(in lab,...) before using a mix in a different space, and
+// postcss-preset-env gates its native light-dark() and its fallback on opposite
+// answers to the same test. Other features still test false.
 func supportsConditionHolds(cond string) bool {
-	cond = strings.TrimSpace(strings.ToLower(cond))
-	negate := false
-	if rest, ok := cutLeadingWord(cond, "not"); ok {
-		negate, cond = true, strings.TrimSpace(rest)
-	}
-	holds := supportsLightDarkRe.MatchString(cond)
-	if negate {
-		return !holds
-	}
-	return holds
+	return supportsCondition(strings.ToLower(trimCSSSpace(cond)), 0)
 }
 
-// supportsLightDarkRe matches "(color: light-dark(...))" — the feature under
-// test is light-dark() itself, so the specific probe colours used (real CSS
-// varies them: "red,red", "tan,tan", ...) and internal whitespace don't
-// matter, only that a light-dark() call appears as color's value.
-var supportsLightDarkRe = regexp.MustCompile(`^\(\s*color\s*:\s*light-dark\(`)
+// CSS Conditional Rules 3 §6 allows one negated term or a sequence joined
+// by a single kind of operator per level. Even when the result is already
+// known, consume the remaining terms to reject a malformed condition.
+func supportsCondition(cond string, depth int) bool {
+	const maxSupportsDepth = 64
+	if depth > maxSupportsDepth {
+		return false
+	}
+	// Reuse the selector tokenizer for CSS identifiers and whitespace.
+	p := selectorSyntax{s: cond}
+	negate := false
+	var op string
+	var holds bool
+	for {
+		// An unknown function such as selector(...) is a false term. Skip
+		// its entire argument, including quoted parentheses, before looking
+		// for the next operator.
+		name, function := p.ident()
+		if name == "not" && op == "" && p.space() {
+			negate = true
+			_, function = p.ident()
+		}
+		if p.at(0) != '(' {
+			return false
+		}
+		end, ok := matchParenQuoted(cond, p.i)
+		if !ok {
+			return false
+		}
+		term := !function && supportsInParens(trimCSSSpace(cond[p.i+1:end]), depth)
+		p.i = end + 1
+		p.space()
+		if negate {
+			return p.i == len(cond) && !term
+		}
+		switch op {
+		case "and":
+			holds = holds && term
+		case "or":
+			holds = holds || term
+		default:
+			holds = term
+		}
+		if p.i == len(cond) {
+			return holds
+		}
+		next, ok := p.ident()
+		if !ok || !p.space() || (next != "and" && next != "or") || (op != "" && next != op) {
+			return false
+		}
+		op = next
+	}
+}
+
+func supportsInParens(inner string, depth int) bool {
+	property, value, ok := strings.Cut(inner, ":")
+	if !ok || trimCSSSpace(property) != "color" {
+		return supportsCondition(inner, depth+1)
+	}
+	// Feature detection is independent of the active colour scheme. Check
+	// both alternatives when light-dark() is present, using the same
+	// substitution and colour parser as the cascade.
+	for _, dark := range []bool{false, true} {
+		resolved, ok := resolveDeclValueScheme("color", value, nil, dark)
+		if !ok {
+			return false
+		}
+		if _, ok := parseColor(resolved); !ok {
+			return false
+		}
+		if resolved == value {
+			break
+		}
+	}
+	return true
+}

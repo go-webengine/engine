@@ -287,7 +287,7 @@ PNGs, measured vs headless Chrome) is in [`FIDELITY.md`](FIDELITY.md) and
   `counter-set`, their scoping and inheritance (CSS Lists 3 §4), and the
   implicit `list-item` counter shared with list markers.
 - **Colour & decoration**: named/`#rgb`/`#rrggbb`, modern `rgb()`/`hsl()`,
-  **`oklab()`/`oklch()`**, `color-mix()` (srgb/srgb-linear/oklab/oklch/hsl),
+  **`oklab()`/`oklch()`**, `color-mix()` (srgb/srgb-linear/lab/oklab/oklch/hsl),
   `background-color`, **linear & radial gradients** (sized, positioned and
   tiled by `background-size`/`-position`/`-repeat`, v0.45.10), `background-image: url()`,
   **border** + **border-radius**, **box-shadow**, group **opacity**.

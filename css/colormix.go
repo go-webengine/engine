@@ -17,6 +17,7 @@ type mixSpace uint8
 const (
 	mixSRGB mixSpace = iota
 	mixSRGBLinear
+	mixLab
 	mixOKLab
 	mixOKLCH
 	mixHSL
@@ -57,6 +58,11 @@ func toMix(col Color, s mixSpace) mixColor {
 	switch s {
 	case mixSRGBLinear:
 		m.c = [3]float64{gfxcolor.SRGBToLinear(r), gfxcolor.SRGBToLinear(g), gfxcolor.SRGBToLinear(b)}
+	case mixLab:
+		// CSS Lab uses D50, unlike sRGB's D65 (CSS Color 4 §10.10).
+		xyz := gfxcolor.LinearRGBToXYZ(gfxcolor.SRGBToLinear(r), gfxcolor.SRGBToLinear(g), gfxcolor.SRGBToLinear(b))
+		lab := gfxcolor.XYZToLabWP(gfxcolor.AdaptD65ToD50(xyz), gfxcolor.D50)
+		m.c = [3]float64{lab.L, lab.A, lab.B}
 	case mixOKLab:
 		o := gfxcolor.SRGBToOKLab(r, g, b)
 		m.c = [3]float64{o.L, o.A, o.B}
@@ -80,6 +86,8 @@ func fromMix(m mixColor, s mixSpace) Color {
 	switch s {
 	case mixSRGBLinear:
 		r, g, b = gfxcolor.LinearToSRGB(m.c[0]), gfxcolor.LinearToSRGB(m.c[1]), gfxcolor.LinearToSRGB(m.c[2])
+	case mixLab:
+		r, g, b = gfxcolor.LabToSRGBWP(gfxcolor.Lab{L: m.c[0], A: m.c[1], B: m.c[2]}, gfxcolor.D50)
 	case mixOKLab:
 		r, g, b = gfxcolor.OKLabToSRGB(gfxcolor.OKLab{L: m.c[0], A: m.c[1], B: m.c[2]})
 	case mixOKLCH:
@@ -168,6 +176,8 @@ func parseMixMethod(v string) (mixSpace, hueMethod, bool) {
 		s = mixSRGB
 	case "srgb-linear":
 		s = mixSRGBLinear
+	case "lab":
+		s = mixLab
 	case "oklab":
 		s = mixOKLab
 	case "oklch":
@@ -208,9 +218,9 @@ type mixItem struct {
 // parseColorMix parses a color-mix() function (CSS Color 5 §3): an optional
 // <color-interpolation-method> (Oklab when omitted, §3.1) and one or more
 // comma-separated colours, each with an optional percentage. s is lower-case
-// and trimmed. The supported spaces are srgb, srgb-linear, oklab, oklch and
-// hsl; any other space, a percentage outside 0..100 or a malformed argument
-// makes the whole value invalid.
+// and trimmed. The supported spaces are srgb, srgb-linear, lab, oklab,
+// oklch and hsl; any other space, a percentage outside 0..100 or a malformed
+// argument makes the whole value invalid.
 //
 // The result follows §3.3: the percentages are normalised per CSS Values 5
 // §6.1 "normalize mix percentages" with forced normalisation, any leftover

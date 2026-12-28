@@ -40,6 +40,7 @@ var namedColors = map[string]Color{
 	"royalblue":   {65, 105, 225, 255},
 	"darkblue":    {0, 0, 139, 255},
 	"lightyellow": {255, 255, 224, 255},
+	"tan":         {210, 180, 140, 255},
 	"gold":        {255, 215, 0, 255},
 	"crimson":     {220, 20, 60, 255},
 	"darkgreen":   {0, 100, 0, 255},
