@@ -30,6 +30,10 @@ func TestParseColorMix(t *testing.T) {
 		{"color-mix(in srgb, red, lime, blue)", Color{85, 85, 85, 255}},      // three items, 1/3 each
 		{"color-mix(in srgb, color-mix(in srgb, red, blue) 50%, white)", Color{192, 128, 192, 255}},
 		{"color-mix(in srgb-linear, red, blue)", Color{188, 0, 188, 255}},
+		// CSS Lab uses D50. Mixing lime and blue distinguishes it from D65 Lab.
+		{"color-mix(in lab, lime, blue)", Color{118, 145, 168, 255}},
+		{"color-mix(in lab, white, black)", Color{119, 119, 119, 255}},
+		{"color-mix(in lab, red 50%, transparent)", Color{255, 0, 0, 128}},
 		{"color-mix(in oklab, white, black)", Color{99, 99, 99, 255}},
 		{"color-mix(white, black)", Color{99, 99, 99, 255}}, // Oklab when no method (§3.1)
 		{"color-mix(in oklch, white, black)", Color{99, 99, 99, 255}},
@@ -55,7 +59,7 @@ func TestParseColorMix(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{
-		"color-mix(in lab, red, blue)",                // space not supported here
+		"color-mix(in lch, red, blue)",                // space not supported here
 		"color-mix(in srgb, red 150%, blue)",          // percentage outside 0..100
 		"color-mix(in srgb, red -5%, blue)",           // negative
 		"color-mix(in srgb, red abc%, blue)",          // not a number

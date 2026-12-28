@@ -281,10 +281,8 @@ func TestParseStylesheetOtherAtRulesStillSkipped(t *testing.T) {
 	}
 }
 
-// TestParseStylesheetSupportsLightDark covers supportsConditionHolds: the one
-// @supports feature test this engine answers honestly (light-dark(), which it
-// genuinely supports — see lightdark.go) — reproducing postcss-preset-env's
-// own light-dark() polyfill shape (confirmed live on developer.mozilla.org): a
+// TestParseStylesheetSupportsLightDark reproduces postcss-preset-env's
+// light-dark() polyfill shape (confirmed live on developer.mozilla.org): a
 // POSITIVE `@supports (color: light-dark(...))` block using the native
 // function, and its NEGATIVE `@supports not (...)` counterpart, of which only
 // one should ever apply.

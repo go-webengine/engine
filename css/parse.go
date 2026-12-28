@@ -185,8 +185,8 @@ func ParseStylesheet(src string) []Rule {
 // cascade to evaluate per-element once real layout geometry is available (see
 // container.go) — @container style(...) queries are not supported and are
 // skipped wholesale, like any other unrecognised at-rule (@font-face,
-// @keyframes, @supports, @import, ...). Malformed rules are skipped
-// defensively.
+// @keyframes, @import, ...). @supports includes a block when its colour
+// feature query holds (see supports.go). Malformed rules are skipped defensively.
 func ParseStylesheetVW(src string, vw float64) []Rule {
 	return ParseStylesheetMedia(src, Media{Width: vw})
 }
@@ -257,11 +257,6 @@ func parseRules(src string, m Media) []Rule {
 					rules = append(rules, inner...)
 				}
 			case strings.HasPrefix(lower, "@supports"):
-				// See supportsConditionHolds's own doc comment: this engine answers
-				// only the one specific feature test real CSS ships (whether it
-				// supports light-dark(), which it genuinely does) honestly; any
-				// other condition still drops the block wholesale, unchanged from
-				// before this existed.
 				if supportsConditionHolds(lower[len("@supports"):]) {
 					rules = append(rules, parseRules(body, m)...)
 				}
